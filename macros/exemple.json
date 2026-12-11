@@ -1,0 +1,8 @@
+{
+  "name": "Exemple JSON",
+  "steps": [
+    ["tool", "2"], ["key", "z", 0.1], ["key", "x", 0.1],
+    ["tool", "3"], ["key", "c", 0.1], ["wait", 0.2],
+    ["click", 0.05], ["click", 0.05]
+  ]
+}

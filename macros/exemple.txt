@@ -1,0 +1,8 @@
+# name: Exemple TXT
+tool 1
+key z 0.1
+key x 0.1
+hold c 0.6
+click 0.05
+click 0.05
+wait 0.2
