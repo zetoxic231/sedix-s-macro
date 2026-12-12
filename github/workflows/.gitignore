@@ -1,0 +1,11 @@
+__pycache__/
+build/
+dist/
+*.spec
+
+# secrets du fournisseur de clés : ne jamais publier
+SedixKeys/
+sedix_private.key
+issued_keys.csv
+*.key
+!assets/license_public.key
