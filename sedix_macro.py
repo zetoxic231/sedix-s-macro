@@ -16,9 +16,14 @@ Pages (barre latérale) :
     Recorder     enregistre tes touches/clics, rejoue, sauvegarde en combo
     Combos       combos intégrés + imports .json .txt .tgm .ahk (dossier macros/)
     Mouse Jitter petit tremblement de souris tant que le déclencheur est tenu
+    Keybinds     change les raccourcis globaux ET tes touches de jeu (Z X C V F, emplacements
+                 1-6) : les combos et builds s'adaptent à tes réglages Roblox
     Tools        Stay on top, intensité du verre dépoli (Frosted), journal
 
-Raccourcis globaux (même avec Roblox au premier plan) :
+Licence : si assets/license_public.key existe, une clé valide est exigée (page License) ;
+sinon l'appli est libre. Les clés sont créées avec sedix_keygen.py (voir LISEZMOI-licences.md).
+
+Raccourcis globaux par défaut (modifiables dans la page Keybinds, même avec Roblox au premier plan) :
     F6 boucle combo · F7 combo une fois · F8 combo suivant · F9 spam M1
     F10 recharger les combos · F11 enregistrer (Recorder) · F12 STOP
     Ctrl+S (fenêtre active) : sauvegarde immédiate de sedix_config.json
@@ -33,21 +38,26 @@ la mémoire du jeu.
 
 import json
 import math
+import os
 import queue
 import random
 import re
 import shutil
+import subprocess
 import sys
 import textwrap
 import threading
 import time
 import tkinter as tk
 from collections import deque
+from datetime import date
 from pathlib import Path
 from tkinter import filedialog
 
 from pynput import keyboard, mouse
 from pynput.keyboard import Key
+
+import sedix_license as lic
 
 try:
     from PIL import Image, ImageEnhance, ImageFilter, ImageOps, ImageTk
@@ -63,7 +73,6 @@ TOOL_SWITCH_DELAY = 0.12
 STEP_DELAY = 0.08
 LOOP_DELAY = 0.25
 M1_INTERVAL = 0.06
-START_DELAY_MS = 3000      # délai avant démarrage quand on clique un bouton
 
 BLUR_RADIUS = 3            # flou du fond (0 = net)
 BG_BRIGHTNESS = 0.7        # assombrissement du fond (1 = original)
@@ -74,8 +83,40 @@ FROZEN = getattr(sys, "frozen", False)
 BASE_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 RES_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
 MACROS_DIR = BASE_DIR / "macros"
-CONFIG_PATH = BASE_DIR / "sedix_config.json"
 ASSETS_DIR = BASE_DIR / "assets"
+
+
+def user_config_dir():
+    """Dossier stable par utilisateur : la config ne dépend plus de l'endroit où est l'exe."""
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "SedixMacro"
+
+
+def writable_dir(path):
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write_test"
+        probe.write_text("ok")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+CONFIG_DIR = user_config_dir()
+CONFIG_PATH = CONFIG_DIR / "sedix_config.json"
+LICENSE_PATH = CONFIG_DIR / "license.key"
+LEGACY_CONFIG = BASE_DIR / "sedix_config.json"      # ancien emplacement (repris une fois)
+
+
+def find_asset(name):
+    for d in (ASSETS_DIR, RES_DIR / "assets"):
+        if (d / name).exists():
+            return d / name
+    return None
 
 
 def seed_user_files():
@@ -84,7 +125,7 @@ def seed_user_files():
     if RES_DIR == BASE_DIR:
         return
     for name in ("macros", "assets"):
-        src, dst = RES_DIR / name, BASE_DIR / name
+        src, dst = RES_DIR / name, (MACROS_DIR if name == "macros" else ASSETS_DIR)
         if not src.is_dir():
             continue
         try:
@@ -131,6 +172,7 @@ def log(msg):
 SPECIAL_KEYS = {
     n: getattr(Key, n)
     for n in ("space", "shift", "ctrl", "alt", "enter", "tab", "up", "down", "left", "right")
+          + tuple(f"f{i}" for i in range(1, 21))
     if hasattr(Key, n)
 }
 AHK_ALIASES = {
@@ -414,12 +456,138 @@ lock = threading.Lock()
 SYNTH = {}                   # (kind, nom) -> heure du dernier input généré par nous
 HELD = set()                 # touches/boutons actuellement enfoncés (vrais inputs)
 CAPTURE = {"active": False}
-REC = {"on": False, "t0": 0.0, "events": []}
+REC = {"on": False, "t0": 0.0, "events": [], "mute": 0.0}
 
 MOUSE_NAMES = ("left", "right", "middle", "x1", "x2")
 MOUSE_LABEL = {"left": "Left", "right": "Right", "middle": "Middle",
                "x1": "Button 4", "x2": "Button 5"}
-NAMED_KEYS = {"space", "shift", "ctrl", "alt", "enter", "tab", "up", "down", "left", "right"}
+NAMED_KEYS = {"space", "shift", "ctrl", "alt", "enter", "tab", "up", "down", "left", "right"} | \
+    {f"f{i}" for i in range(1, 21)}
+
+
+LICENSE = {"enabled": False, "valid": True, "info": None, "reason": "", "key": "",
+           "public": None, "revoked": set(), "hwid": None, "warned": 0.0}
+
+
+def licensed():
+    """Vrai si l'appli peut agir : système de licence désactivé, ou clé valide."""
+    return (not LICENSE["enabled"]) or LICENSE["valid"]
+
+
+def require_license():
+    if licensed():
+        return True
+    now = time.time()
+    if now - LICENSE["warned"] > 5:
+        LICENSE["warned"] = now
+        log("Licence requise : entre ta clé dans la page License")
+    return False
+
+
+def check_license_text(text):
+    try:
+        info = lic.decode_key(text, LICENSE["public"])
+        lic.validate(info, LICENSE["hwid"], date.today(), LICENSE["revoked"])
+    except lic.LicenseError as e:
+        return False, str(e), None
+    return True, "ok", info
+
+
+def check_stored_license():
+    try:
+        key = LICENSE_PATH.read_text(encoding="utf-8").strip()
+    except OSError:
+        key = ""
+    if not key:
+        LICENSE.update(valid=False, info=None, key="", reason="aucune clé enregistrée")
+        return
+    ok, msg, info = check_license_text(key)
+    LICENSE.update(valid=ok, info=info, key=key, reason="" if ok else msg)
+
+
+def save_license(text):
+    LICENSE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = LICENSE_PATH.with_name(LICENSE_PATH.name + ".tmp")
+    tmp.write_text(re.sub(r"\s+", "", text) + "\n", encoding="utf-8")
+    os.replace(tmp, LICENSE_PATH)
+
+
+def remove_license():
+    try:
+        LICENSE_PATH.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def init_license():
+    """Active le contrôle de licence seulement si une clé publique est embarquée (assets/license_public.key)."""
+    LICENSE["hwid"] = lic.machine_id()
+    LICENSE["public"] = None
+    LICENSE["revoked"] = set()
+    pub = find_asset("license_public.key")
+    if pub:
+        try:
+            LICENSE["public"] = lic.parse_public(pub.read_text(encoding="utf-8"))
+        except (OSError, lic.LicenseError) as e:
+            log(f"Clé publique illisible : {e}")
+    rev = find_asset("revoked.txt")
+    if rev:
+        try:
+            LICENSE["revoked"] = {l.strip().lower() for l in rev.read_text(encoding="utf-8").splitlines()
+                                  if l.strip() and not l.startswith("#")}
+        except OSError:
+            pass
+    LICENSE["enabled"] = LICENSE["public"] is not None
+    if not LICENSE["enabled"]:
+        LICENSE.update(valid=True, info=None, reason="")
+        log("Système de licence désactivé (aucune clé publique dans assets/)")
+        return
+    check_stored_license()
+    log("Licence valide" if LICENSE["valid"] else f"Licence requise : {LICENSE['reason']}")
+
+
+DEFAULT_HOTKEYS = {"loop": "f6", "combo": "f7", "next": "f8", "m1": "f9",
+                   "reload": "f10", "record": "f11", "stop": "f12"}
+HK_ACTIONS = [("loop", "Loop combo"), ("combo", "Run combo once"), ("next", "Next combo"),
+              ("m1", "Spam M1"), ("reload", "Reload combos"), ("record", "Record on / off"),
+              ("stop", "STOP everything")]
+HOTKEYS = dict(DEFAULT_HOTKEYS)
+GAME_KEYS = {k: k for k in "zxcvf"}                     # touche « logique » -> touche réellement pressée
+SLOT_KEYS = {str(i): str(i) for i in range(1, 7)}       # emplacement logique -> touche réellement pressée
+HK_LOOKUP = {}
+HELD_HK = set()
+
+
+def rebuild_hotkeys():
+    HK_LOOKUP.clear()
+    HK_LOOKUP.update({v: k for k, v in HOTKEYS.items()})
+
+
+rebuild_hotkeys()
+
+
+def hk_label(action):
+    return HOTKEYS[action].upper()
+
+
+def set_hotkey(action, name):
+    if not valid_token("key", name):
+        return False
+    old = HOTKEYS[action]
+    for other, k in HOTKEYS.items():
+        if other != action and k == name:
+            HOTKEYS[other] = old
+            log(f"{name.upper()} était déjà pris : les deux raccourcis sont échangés")
+    HOTKEYS[action] = name
+    rebuild_hotkeys()
+    return True
+
+
+def set_game_key(table, logical, name):
+    if not valid_token("key", name):
+        return False
+    table[logical] = name
+    return True
 
 
 def rebuild_combos():
@@ -454,10 +622,10 @@ def press_key(k, duration=0.08):
 def run_step(step):
     kind = step[0]
     if kind == "tool":
-        press_key(step[1], 0.04)
+        press_key(SLOT_KEYS.get(step[1], step[1]), 0.04)
         time.sleep(TOOL_SWITCH_DELAY)
     elif kind in ("key", "hold"):
-        press_key(step[1], step[2])
+        press_key(GAME_KEYS.get(step[1], step[1]), step[2])
         time.sleep(STEP_DELAY)
     elif kind == "click":
         SYNTH[("mouse", "left")] = time.time()
@@ -471,6 +639,8 @@ def run_step(step):
 
 
 def run_steps(steps):
+    if not require_license():
+        return
     with lock:
         if state["busy"]:
             return
@@ -585,7 +755,7 @@ MACROS = []
 JITTER = {"name": "Mouse Jitter", "trigger": {"kind": "mouse", "key": "x2"},
           "mode": "hold", "min_hold": 0, "armed": False, "amp": 6, "interval": 20,
           "_jitter": True}
-SETTINGS = {"topmost": False, "frosted": 62}
+SETTINGS = {"topmost": False, "frosted": 62, "start_delay": 0}   # start_delay : secondes, 0 = immédiat
 
 
 def output_tap(out, hold):
@@ -615,6 +785,8 @@ class Runner:
         self._lock = threading.Lock()
 
     def start(self):
+        if not require_license():
+            return
         with self._lock:
             if self.active:
                 return
@@ -725,7 +897,8 @@ def handle_input(kind, name, pressed):
             UI_Q.put(("captured", token))
         return
     if REC["on"]:
-        REC["events"].append((time.perf_counter() - REC["t0"], kind, name, pressed))
+        if time.perf_counter() >= REC["mute"]:          # ignore le clic sur le bouton qui a lancé l'enregistrement
+            REC["events"].append((time.perf_counter() - REC["t0"], kind, name, pressed))
         return
     if state["focused"]:                       # on ne déclenche rien en tapant dans Sedix
         return
@@ -778,30 +951,45 @@ def events_to_steps(events):
 
 # ----------------------------- CONFIGURATION ----------------------------
 
+UI_STATE = {"page": "macros", "macro": 0, "combo": None}
+
+
 def save_config(announce=False):
     data = {"macros": [plain(m) for m in MACROS], "jitter": plain(JITTER),
-            "settings": dict(SETTINGS)}
+            "settings": dict(SETTINGS), "ui": dict(UI_STATE),
+            "keys": {"hotkeys": dict(HOTKEYS), "moves": dict(GAME_KEYS), "slots": dict(SLOT_KEYS)}}
     try:
-        CONFIG_PATH.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, CONFIG_PATH)                  # écriture atomique : jamais de fichier à moitié écrit
         if announce:
-            log("Configuration enregistrée")
+            log(f"Configuration enregistrée : {CONFIG_PATH}")
         return True
     except OSError as e:
-        log(f"Sauvegarde impossible : {e}")
+        log(f"Sauvegarde impossible ({CONFIG_PATH}) : {e}")
         return False
 
 
 def load_config():
     MACROS.clear()
-    data = {}
-    if CONFIG_PATH.exists():
+    data, source = {}, None
+    for path in (CONFIG_PATH, LEGACY_CONFIG):
+        if not path.exists():
+            continue
         try:
-            data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                data = {}
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data, source = loaded, path
+                break
         except Exception as e:
-            log(f"Configuration illisible, valeurs par défaut ({e})")
-            data = {}
+            backup = path.with_name(path.name + ".bak")
+            try:
+                shutil.copy2(path, backup)
+                log(f"Configuration illisible ({e}) : copie de sécurité {backup.name}")
+            except OSError:
+                log(f"Configuration illisible ({e})")
+
     raw = data.get("macros", [])
     for i, d in enumerate(raw if isinstance(raw, list) else [], 1):
         try:
@@ -830,6 +1018,54 @@ def load_config():
     if isinstance(s, dict):
         SETTINGS["topmost"] = bool(s.get("topmost", False))
         SETTINGS["frosted"] = int(clamp(s.get("frosted", 62), 20, 100, 62))
+        SETTINGS["start_delay"] = int(clamp(s.get("start_delay", 0), 0, 10, 0))
+
+    keys = data.get("keys")
+    if isinstance(keys, dict):
+        hk = keys.get("hotkeys") if isinstance(keys.get("hotkeys"), dict) else {}
+        cand = {a: (str(hk.get(a, "")).lower() if valid_token("key", str(hk.get(a, "")).lower())
+                    else d) for a, d in DEFAULT_HOTKEYS.items()}
+        if len(set(cand.values())) != len(cand):        # doublon : on revient aux valeurs par défaut
+            cand = dict(DEFAULT_HOTKEYS)
+        HOTKEYS.clear()
+        HOTKEYS.update(cand)
+        rebuild_hotkeys()
+        for table, name in ((GAME_KEYS, "moves"), (SLOT_KEYS, "slots")):
+            src = keys.get(name) if isinstance(keys.get(name), dict) else {}
+            for k in list(table):
+                v = str(src.get(k, "")).lower()
+                table[k] = v if valid_token("key", v) else k
+
+    ui = data.get("ui")
+    if isinstance(ui, dict):
+        if ui.get("page") in PAGES:
+            UI_STATE["page"] = ui["page"]
+        UI_STATE["macro"] = int(clamp(ui.get("macro", 0), 0, max(0, len(MACROS) - 1), 0))
+        UI_STATE["combo"] = ui["combo"] if isinstance(ui.get("combo"), str) else None
+
+    if source is None:
+        log(f"Aucune configuration trouvée : valeurs par défaut ({CONFIG_PATH})")
+    elif source == LEGACY_CONFIG and source != CONFIG_PATH:
+        log(f"Ancienne configuration reprise depuis {source}")
+    else:
+        log(f"Configuration chargée : {len(MACROS)} macro(s) · {source}")
+
+
+def shorten(text, n=92):
+    return text if len(text) <= n else "…" + text[-(n - 1):]
+
+
+def open_folder(path):
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            os.startfile(str(path))
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(path)])
+        else:
+            subprocess.Popen(["xdg-open", str(path)])
+    except Exception as e:
+        log(f"Impossible d'ouvrir le dossier : {e}")
 
 
 # ------------------------------ HOTKEYS --------------------------------
@@ -842,12 +1078,16 @@ def stop_all():
 
 
 def toggle_loop():
+    if not state["loop"] and not require_license():
+        return
     state["loop"] = not state["loop"]
     UI_Q.put(("refresh", None))
     log(f"Boucle : {'ON' if state['loop'] else 'OFF'}")
 
 
 def toggle_m1():
+    if not state["m1"] and not require_license():
+        return
     state["m1"] = not state["m1"]
     UI_Q.put(("refresh", None))
     log(f"Spam M1 : {'ON' if state['m1'] else 'OFF'}")
@@ -860,36 +1100,52 @@ def next_combo():
         log(f"Combo actif : {combo_names[state['index']]}")
 
 
-def on_press(key):
-    if CAPTURE["active"] and key == Key.esc:
-        CAPTURE["active"] = False
-        UI_Q.put(("captured", None))
-        return
-    if key == Key.f6:
+def run_hotkey(action):
+    if action == "loop":
         toggle_loop()
-    elif key == Key.f7:
+    elif action == "combo":
         threading.Thread(target=combo_once, daemon=True).start()
-    elif key == Key.f8:
+    elif action == "next":
         next_combo()
-    elif key == Key.f9:
+    elif action == "m1":
         toggle_m1()
-    elif key == Key.f10:
+    elif action == "reload":
         UI_Q.put(("reload", None))
-    elif key == Key.f11:
+    elif action == "record":
         UI_Q.put(("rec_toggle", None))
-    elif key == Key.f12:
+    elif action == "stop":
         stop_all()
-    else:
-        name = key_to_name(key)
-        if name:
+
+
+def on_press(key):
+    name = key_to_name(key)
+    if CAPTURE["active"]:                      # en capture, toute touche est à capturer (même un raccourci)
+        if key == Key.esc:
+            CAPTURE["active"] = False
+            UI_Q.put(("captured", None))
+        elif name:
             handle_input("key", name, True)
-        elif CAPTURE["active"]:
-            log("Touche non supportée (lettres, chiffres, espace, shift, ctrl, alt, flèches...)")
+        else:
+            log("Touche non supportée (lettres, chiffres, F1-F20, flèches, espace, shift, ctrl, alt...)")
+        return
+    if name is None:
+        return
+    action = HK_LOOKUP.get(name)
+    if action:
+        if name not in HELD_HK:                # ignore la répétition automatique quand on maintient
+            HELD_HK.add(name)
+            run_hotkey(action)
+        return
+    handle_input("key", name, True)
 
 
 def on_release(key):
     name = key_to_name(key)
-    if name:
+    if not name:
+        return
+    HELD_HK.discard(name)
+    HELD.discard(("key", name))
+    if name not in HK_LOOKUP:
         handle_input("key", name, False)
 
 
@@ -919,11 +1175,13 @@ FONT_S = ("Consolas", 9)
 FONT_XS = ("Consolas", 8)
 FONT_SEC = ("Consolas", 9, "bold")
 
-PAGES = ("macros", "recorder", "combos", "mouse", "tools")
+PAGES = ("macros", "recorder", "combos", "mouse", "keys", "tools", "license")
 PAGE_LABEL = {"macros": "Macros", "recorder": "Recorder", "combos": "Combos",
-              "mouse": "Mouse Jitter", "tools": "Tools"}
+              "mouse": "Mouse Jitter", "keys": "Keybinds", "tools": "Tools",
+              "license": "License"}
 PAGE_TITLE = {"macros": "Macro Control", "recorder": "Recorder", "combos": "Combos",
-              "mouse": "Mouse Jitter", "tools": "Tools"}
+              "mouse": "Mouse Jitter", "keys": "Keybinds", "tools": "Tools",
+              "license": "License"}
 FROST_STEPS = (100, 80, 62, 40, 20)
 
 
@@ -946,8 +1204,8 @@ class Background:
         self.photo = None
         if HAS_PIL:
             for name in ("background.jpg", "background.jpeg", "background.png"):
-                p = ASSETS_DIR / name
-                if not p.exists():
+                p = find_asset(name)
+                if p is None:
                     continue
                 try:
                     img = Image.open(p).convert("RGB")
@@ -961,8 +1219,8 @@ class Background:
                 except Exception as e:
                     log(f"Fond ignoré ({name}) : {e}")
         if self.photo is None:
-            fallback = ASSETS_DIR / "background_blur.png"
-            if fallback.exists():
+            fallback = find_asset("background_blur.png")
+            if fallback:
                 try:
                     self.photo = tk.PhotoImage(file=str(fallback))
                 except tk.TclError as e:
@@ -1171,6 +1429,30 @@ class KeyPicker:
         self.cv.itemconfig(self.val, text="press a key…" if self.capturing else label_of(d))
 
 
+class BindPicker:
+    """Case « touche » + bouton Capture, liée à un getter/setter (clavier uniquement)."""
+
+    def __init__(self, app, x, y, tag, page, get, set_):
+        self.app, self.cv, self.get, self.set_ = app, app.cv, get, set_
+        self.capturing = False
+        self.cv.create_rectangle(x, y, x + 70, y + 28, fill=FIELD, outline=NEON_DIM, tags=(tag,))
+        self.val = self.cv.create_text(x + 35, y + 14, text="", fill=NEON, font=FONT_B, tags=(tag,))
+        NeonButton(app, (x + 78, y, x + 168, y + 28), "✎ Capture",
+                   lambda: app.start_capture(self), tag, page)
+        app.binders.append(self)
+
+    def apply(self, token):
+        kind, name = token
+        if kind != "key":
+            log("Clavier uniquement pour cette touche")
+        else:
+            self.set_(name)
+        self.app.changed()
+
+    def refresh(self):
+        self.cv.itemconfig(self.val, text="…" if self.capturing else self.get().upper())
+
+
 class Stepper:
     """− valeur + (pas fixe)."""
 
@@ -1367,17 +1649,23 @@ class SedixApp:
         self.settled = False
         self.slide_until = 0.0
         self.gen, self.off = {}, {}
-        self.page = "macros"
+        self.page = UI_STATE["page"] if UI_STATE["page"] in PAGES else "macros"
+        if not licensed():
+            self.page = "license"                 # sans clé valide, on arrive directement sur l'activation
+        elif self.page == "license":
+            self.page = "macros"
         self.buttons, self.sliders, self.panels = [], [], []
         self.nav = {}
+        self.binders = []
         self.drag = None
         self.capture_picker = None
         self.query = ""
-        self.cur = MACROS[0] if MACROS else None
+        self.cur = MACROS[min(max(int(UI_STATE['macro']), 0), len(MACROS) - 1)] if MACROS else None
         self.log_buf = deque(maxlen=300)
         self.toast_t = -99.0
         self._save_pending = False
         self._rec_key = None
+        self._lic_t = 0.0
         self._page_tags = {}
 
         root.title(APP_NAME)
@@ -1398,10 +1686,13 @@ class SedixApp:
         self.build_recorder()
         self.build_combos()
         self.build_mouse()
+        self.build_keys()
         self.build_tools()
+        self.build_license()
         self.toast = self.cv.create_text(558, 651, text="", fill=TEXT_DIM, font=FONT_XS)
-        for p in PAGES[1:]:
-            self.cv.itemconfigure(f"pg_{p}", state="hidden")
+        for p in PAGES:
+            if p != self.page:
+                self.cv.itemconfigure(f"pg_{p}", state="hidden")
 
         c = self.cv
         c.bind("<Motion>", self.on_motion)
@@ -1425,6 +1716,11 @@ class SedixApp:
     # --------------------------- helpers de dessin ---------------------------
     def alpha(self):
         return SETTINGS["frosted"] / 100.0 * 0.85
+
+    def sync_ui_state(self):
+        UI_STATE["page"] = self.page
+        UI_STATE["macro"] = MACROS.index(self.cur) if self.cur in MACROS else 0
+        UI_STATE["combo"] = combo_names[state["index"]] if combo_names else None
 
     def page_of(self, tag):
         return tag[3:] if tag.startswith("pg_") else "*"
@@ -1456,7 +1752,7 @@ class SedixApp:
         tag = "side"
         self.panel((16, 16, 196, 644), tag, 0.0)
         self.logo = self.T(34, 50, "SEDIX", tag, NEON, ("Segoe UI", 20, "bold"))
-        self.T(34, 74, "MACRO  ·  PRO v1.0", tag, NEON2, ("Consolas", 8, "bold"))
+        self.logo_sub = self.T(34, 74, "MACRO  ·  v1.0", tag, NEON2, ("Consolas", 8, "bold"))
         for i, p in enumerate(PAGES):
             y = 104 + i * 44
             self.nav[p] = NeonButton(self, (28, y, 184, y + 36), PAGE_LABEL[p],
@@ -1522,7 +1818,7 @@ class SedixApp:
             self.chips.append(b)
         self.T(514, 396, "The output is tapped again and again at the speed set below.", tag,
                TEXT_DIM, FONT_XS)
-        self.T(498, 580, "Start / Stop test the selected macro (3 s delay).", tag, TEXT_DIM, FONT_XS)
+        self.T(498, 580, "Start / Stop test the selected macro.", tag, TEXT_DIM, FONT_XS)
         self.T(498, 596, "Fires only while armed and Sedix is not focused.", tag, TEXT_DIM, FONT_XS)
 
     def build_recorder(self):
@@ -1550,14 +1846,13 @@ class SedixApp:
         self.clist = ComboList(self, tag)
         x0, x1 = 588, 888
         NeonButton(self, (x0, 92, x1, 128), "IMPORT  .json .txt .tgm .ahk", self.do_import, tag, pg)
-        NeonButton(self, (x0, 136, x1, 172), "RELOAD  (F10)", self.reload, tag, pg)
-        NeonButton(self, (x0, 196, x1, 232), "RUN  ▶  (F7)", self.click_run, tag, pg)
+        self.b_reload_c = NeonButton(self, (x0, 136, x1, 172), "RELOAD", self.reload, tag, pg)
+        self.b_run_c = NeonButton(self, (x0, 196, x1, 232), "RUN  ▶", self.click_run, tag, pg)
         self.b_loop = NeonButton(self, (x0, 240, x1, 276), "LOOP : OFF  (F6)", self.click_loop, tag, pg)
         self.b_m1 = NeonButton(self, (x0, 284, x1, 320), "SPAM M1 : OFF  (F9)", self.click_m1, tag, pg)
-        NeonButton(self, (x0, 328, x1, 364), "STOP  ■  (F12)", stop_all, tag, pg)
-        self.T(588, 392, "F8 : next combo", tag, TEXT_DIM, FONT_XS)
-        self.T(588, 408, f"Buttons start after {START_DELAY_MS // 1000} s : switch to Roblox.", tag,
-               TEXT_DIM, FONT_XS)
+        self.b_stop_c = NeonButton(self, (x0, 328, x1, 364), "STOP  ■", stop_all, tag, pg)
+        self.hint_next = self.T(588, 392, "", tag, TEXT_DIM, FONT_XS)
+        self.hint_delay = self.T(588, 408, "", tag, TEXT_DIM, FONT_XS)
         self.T(588, 424, "Files: macros/ (.json .txt .tgm .ahk)", tag,
                TEXT_DIM, FONT_XS)
 
@@ -1586,31 +1881,94 @@ class SedixApp:
                 "Each step moves the mouse by a random offset in [-amplitude, +amplitude]",
                 "then moves it back, so the cursor never drifts away.",
                 "Arm it with the switch above; it only fires while Sedix is not focused.",
-                "Stop everything at any time with F12.")):
+                "Stop everything at any time with the STOP hotkey (Keybinds page).")):
             self.T(228, 452 + i * 20, line, tag, NEON2 if i == 0 else TEXT_DIM,
                    FONT_SEC if i == 0 else FONT_XS)
 
+    def build_keys(self):
+        tag, pg = "pg_keys", "keys"
+        self.panel((212, 76, 556, 644), tag, 0.6)
+        self.panel((568, 76, 904, 644), tag, 2.0)
+        self.T(228, 94, "HOTKEYS", tag, NEON2, FONT_SEC)
+        self.T(228, 112, "global shortcuts : work while Roblox is focused", tag, TEXT_DIM, FONT_XS)
+        for i, (action, label) in enumerate(HK_ACTIONS):
+            y = 138 + i * 52
+            self.T(232, y + 14, label, tag, TEXT, FONT)
+            BindPicker(self, 380, y, tag, pg, lambda a=action: HOTKEYS[a],
+                       lambda n, a=action: set_hotkey(a, n))
+        NeonButton(self, (228, 520, 548, 552), "RESET HOTKEYS", self.reset_hotkeys, tag, pg)
+        self.T(228, 574, "Letters, digits, F1-F20, arrows,", tag, TEXT_DIM, FONT_XS)
+        self.T(228, 590, "space, shift, ctrl, alt, enter, tab.", tag, TEXT_DIM, FONT_XS)
+        self.T(228, 606, "A key already in use is swapped.", tag, TEXT_DIM, FONT_XS)
+
+        self.T(584, 94, "GAME KEYS", tag, NEON2, FONT_SEC)
+        self.T(584, 112, "your Roblox keybinds : combos and builds", tag, TEXT_DIM, FONT_XS)
+        self.T(584, 126, "use Z X C V F and slots 1-6 and adapt to them", tag, TEXT_DIM, FONT_XS)
+        rows = [(f"Move {k.upper()}", GAME_KEYS, k) for k in "zxcvf"] + \
+               [(f"Slot {n}", SLOT_KEYS, n) for n in sorted(SLOT_KEYS)]
+        for i, (label, table, logical) in enumerate(rows):
+            y = 150 + i * 38
+            self.T(584, y + 14, label, tag, TEXT, FONT)
+            BindPicker(self, 692, y, tag, pg, lambda t=table, k=logical: t[k],
+                       lambda n, t=table, k=logical: set_game_key(t, k, n))
+        NeonButton(self, (584, 584, 888, 616), "RESET GAME KEYS", self.reset_game_keys, tag, pg)
+
+    def build_license(self):
+        tag, pg = "pg_license", "license"
+        self.panel((212, 76, 904, 300), tag, 0.3)
+        self.panel((212, 312, 904, 644), tag, 1.5)
+        self.T(228, 94, "LICENSE", tag, NEON2, FONT_SEC)
+        self.lic_status = self.T(228, 124, "", tag, NEON, ("Segoe UI", 15, "bold"))
+        self.lic_reason = self.T(228, 146, "", tag, TEXT_DIM, FONT_XS)
+        self.lic_vals = []
+        for i, label in enumerate(("Name", "Tier", "Expires", "Key ID", "Machine ID")):
+            y = 172 + i * 24
+            self.T(228, y, label, tag, TEXT_DIM, FONT_S)
+            self.lic_vals.append(self.T(340, y, "-", tag, TEXT, FONT_B))
+        NeonButton(self, (500, 256, 580, 280), "COPY", self.lic_copy_hwid, tag, pg)
+        self.T(228, 288, "Send your Machine ID to the seller if your key must be tied to this PC.", tag,
+               TEXT_DIM, FONT_XS)
+
+        self.T(228, 330, "ACTIVATE", tag, NEON2, FONT_SEC)
+        self.T(228, 348, "Paste your key, or load the key file you received.", tag, TEXT_DIM, FONT_XS)
+        self.lic_entry = self.entry((228, 364, 660, 28), tag)
+        NeonButton(self, (228, 406, 388, 442), "ACTIVATE", self.lic_activate, tag, pg)
+        NeonButton(self, (396, 406, 556, 442), "PASTE KEY", self.lic_paste, tag, pg)
+        NeonButton(self, (564, 406, 724, 442), "LOAD KEY FILE", self.lic_file, tag, pg)
+        NeonButton(self, (732, 406, 888, 442), "REMOVE KEY", self.lic_remove, tag, pg)
+        self.lic_msg_txt = self.T(228, 466, "", tag, NEON, FONT_S)
+        for i, line in enumerate(("Keys are signed : they cannot be forged or edited.",
+                                  "An expired key locks the app again automatically.",
+                                  "Locked : macros, combos, recorder playback and hotkey actions do nothing.")):
+            self.T(228, 510 + i * 18, line, tag, TEXT_DIM, FONT_XS)
+
     def build_tools(self):
         tag, pg = "pg_tools", "tools"
-        self.panel((212, 76, 904, 260), tag, 0.5)
-        self.panel((212, 272, 904, 644), tag, 1.7)
+        self.panel((212, 76, 904, 272), tag, 0.5)
+        self.panel((212, 284, 904, 644), tag, 1.7)
         self.T(228, 94, "SETTINGS", tag, NEON2, FONT_SEC)
         self.b_top2 = NeonButton(self, (228, 112, 448, 148), "STAY ON TOP : OFF", self.toggle_top, tag, pg)
         NeonButton(self, (460, 112, 680, 148), "SAVE CONFIG  (Ctrl+S)",
                    lambda: save_config(True), tag, pg)
-        self.T(228, 176, "Frosted glass", tag, TEXT)
-        self.frost_slider = Slider(self, 360, 640, 176, 20, 100, tag, pg, self.set_frost,
+        self.T(228, 170, "Frosted glass", tag, TEXT)
+        self.frost_slider = Slider(self, 360, 640, 170, 20, 100, tag, pg, self.set_frost,
                                    on_release=self.rerender_glass)
-        self.frost_txt = self.T(660, 176, "", tag, NEON, FONT_B)
-        self.T(228, 208, "Config file : sedix_config.json (next to the script)", tag, TEXT_DIM, FONT_XS)
-        self.T(228, 224, "Background : assets/background.jpg  ·  blur : BLUR_RADIUS in the script",
-               tag, TEXT_DIM, FONT_XS)
-        self.T(228, 290, "JOURNAL", tag, NEON2, FONT_SEC)
-        self.journal = TextLines(self, 228, 310, 17, 19, tag)
+        self.frost_txt = self.T(660, 170, "", tag, NEON, FONT_B)
+        self.T(228, 196, "Start delay", tag, TEXT)
+        self.delay_slider = Slider(self, 360, 640, 196, 0, 10, tag, pg, self.set_delay,
+                                   on_release=self.changed)
+        self.delay_txt = self.T(660, 196, "", tag, NEON, FONT_B)
+        self.cfg_txt = self.T(228, 220, "", tag, TEXT_DIM, FONT_XS)
+        NeonButton(self, (228, 232, 448, 260), "OPEN CONFIG FOLDER",
+                   lambda: open_folder(CONFIG_PATH.parent), tag, pg)
+        NeonButton(self, (460, 232, 680, 260), "OPEN MACROS FOLDER",
+                   lambda: open_folder(MACROS_DIR), tag, pg)
+        self.T(228, 302, "JOURNAL", tag, NEON2, FONT_SEC)
+        self.journal = TextLines(self, 228, 322, 16, 19, tag)
 
     # ------------------------------- animations --------------------------------
     def intro(self):
-        order = [("side", 0), ("top", 90), ("pg_macros", 180)]
+        order = [("side", 0), ("top", 90), (f"pg_{self.page}", 180)]
         for tag, _ in order:
             self.cv.itemconfigure(tag, state="hidden")
         for tag, delay in order:
@@ -1646,10 +2004,13 @@ class SedixApp:
     def show_page(self, name):
         if name == self.page:
             return
+        if not licensed() and name != "license":
+            log("Verrouillé : entre une clé valide pour utiliser les autres pages")
+            return
         self.hide(f"pg_{self.page}")
         self.page = name
         self.slide_until = time.time() + 0.3
-        self.refresh()
+        self.changed()
         self.slide_in(f"pg_{name}")
 
     def tick(self):
@@ -1690,6 +2051,7 @@ class SedixApp:
                     self.rec_end() if REC["on"] else self.rec_begin()
         except queue.Empty:
             pass
+        self.license_watch()
         if state["running"]:
             self.root.after(50, self.poll)
 
@@ -1705,7 +2067,7 @@ class SedixApp:
     def refresh(self):
         cv = self.cv
         n_armed = sum(1 for m in MACROS if m["armed"]) + (1 if JITTER["armed"] else 0)
-        cv.itemconfig(self.armed_txt, text=f"● {n_armed} ARMED")
+        cv.itemconfig(self.armed_txt, text="● LOCKED" if not licensed() else f"● {n_armed} ARMED")
         cv.itemconfig(self.title, text="◆  " + PAGE_TITLE[self.page])
         for b in (self.b_top, self.b_top2):
             b.active = SETTINGS["topmost"]
@@ -1739,9 +2101,15 @@ class SedixApp:
         # --- Combos
         self.clist.refresh()
         self.b_loop.active = state["loop"]
-        self.b_loop.set_text(f"LOOP : {'ON' if state['loop'] else 'OFF'}  (F6)")
+        self.b_loop.set_text(f"LOOP : {'ON' if state['loop'] else 'OFF'}  ({hk_label('loop')})")
+        self.b_reload_c.set_text(f"RELOAD  ({hk_label('reload')})")
+        self.b_run_c.set_text(f"RUN  ▶  ({hk_label('combo')})")
+        self.b_stop_c.set_text(f"STOP  ■  ({hk_label('stop')})")
+        cv.itemconfig(self.hint_next, text=f"{hk_label('next')} : next combo")
+        for b in self.binders:
+            b.refresh()
         self.b_m1.active = state["m1"]
-        self.b_m1.set_text(f"SPAM M1 : {'ON' if state['m1'] else 'OFF'}  (F9)")
+        self.b_m1.set_text(f"SPAM M1 : {'ON' if state['m1'] else 'OFF'}  ({hk_label('m1')})")
 
         # --- Mouse Jitter
         self.b_jit.active = JITTER["armed"]
@@ -1758,12 +2126,20 @@ class SedixApp:
         cv.itemconfig(self.frost_txt, text=f"{SETTINGS['frosted']} %")
 
         self.update_recorder(force=True)
+        cv.itemconfig(self.cfg_txt, text=shorten("Config : " + str(CONFIG_PATH)))
+        self.delay_slider.set(SETTINGS["start_delay"])
+        n = SETTINGS["start_delay"]
+        cv.itemconfig(self.delay_txt, text="none" if n == 0 else f"{n} s")
+        cv.itemconfig(self.hint_delay, text="Buttons act immediately (keys go to the active window)."
+                      if n == 0 else f"Buttons start after {n} s : switch to Roblox.")
+        self.refresh_license()
+        self.sync_ui_state()
 
     def update_recorder(self, force=False):
         n = len(REC["events"])
         self._rec_key = (REC["on"], n)
         self.b_rec.active = REC["on"]
-        self.b_rec.set_text("■ STOP REC  (F11)" if REC["on"] else "● RECORD  (F11)")
+        self.b_rec.set_text(f"{'■ STOP REC' if REC['on'] else '● RECORD'}  ({hk_label('record')})")
         status = "● REC" if REC["on"] else "Idle"
         self.cv.itemconfig(self.rec_status, text=f"{status}  ·  {n} events")
         lines = [f"{t:7.3f}s  {'↓' if pr else '↑'}  "
@@ -1810,12 +2186,12 @@ class SedixApp:
                 self.changed()
             else:
                 self.mlist.select(i)
-                self.refresh()
+                self.changed()
             return
         i = self.clist.row_at(e.x, e.y)
         if i is not None:
             self.clist.select(i)
-            self.refresh()
+            self.changed()
 
     def on_drag(self, e):
         if self.drag:
@@ -1955,11 +2331,11 @@ class SedixApp:
         if REC["on"]:
             self.rec_end(trim=True)
         else:
-            self.delayed(self.rec_begin)
+            self.delayed(lambda: self.rec_begin(mute=0.4))
 
-    def rec_begin(self):
-        REC.update(on=True, t0=time.perf_counter(), events=[])
-        log("Enregistrement en cours... (F11 pour arrêter)")
+    def rec_begin(self, mute=0.0):
+        REC.update(on=True, t0=time.perf_counter(), events=[], mute=time.perf_counter() + mute)
+        log(f"Enregistrement en cours... ({hk_label('record')} pour arrêter)")
         self.refresh()
 
     def rec_end(self, trim=False):
@@ -2006,10 +2382,25 @@ class SedixApp:
         paths = filedialog.askopenfilenames(
             title="Importer des macros",
             filetypes=[("Macros", "*.json *.txt *.tgm *.ahk"), ("Tous les fichiers", "*.*")])
+        added = 0
         for p in paths:
-            if Path(p) not in extra_paths:
-                extra_paths.append(Path(p))
-        if paths:
+            src = Path(p)
+            try:
+                MACROS_DIR.mkdir(parents=True, exist_ok=True)
+                dst = MACROS_DIR / src.name
+                if dst.exists() and src.resolve() == dst.resolve():
+                    added += 1
+                    continue
+                k = 2
+                while dst.exists():
+                    dst = MACROS_DIR / f"{src.stem} ({k}){src.suffix}"
+                    k += 1
+                shutil.copy2(src, dst)
+                added += 1
+            except OSError as e:
+                log(f"Import impossible ({src.name}) : {e}")
+        if added:
+            log(f"{added} fichier(s) copié(s) dans {MACROS_DIR}")
             self.reload()
 
     def reload(self):
@@ -2020,8 +2411,12 @@ class SedixApp:
         self.refresh()
 
     def delayed(self, fn):
-        log(f"Démarrage dans {START_DELAY_MS // 1000} s... passe sur Roblox")
-        self.root.after(START_DELAY_MS, fn)
+        sec = int(SETTINGS.get("start_delay", 0))
+        if sec <= 0:
+            fn()                                  # aucune attente : l'action part immédiatement
+            return
+        log(f"Démarrage dans {sec} s... passe sur Roblox")
+        self.root.after(sec * 1000, fn)
 
     def click_run(self):
         self.delayed(lambda: threading.Thread(target=combo_once, daemon=True).start())
@@ -2052,10 +2447,133 @@ class SedixApp:
         self.cv.itemconfig(self.int_txt, text=f"{int(v)} ms")
 
     # --------------------------------- Tools -------------------------------------
+    # ------------------------------- page License --------------------------------
+    def refresh_license(self):
+        cv = self.cv
+        info = LICENSE["info"] if LICENSE["valid"] else None
+        if not LICENSE["enabled"]:
+            status, colour, sub = "● LICENSE SYSTEM OFF", TEXT_DIM, "MACRO  ·  v1.0"
+            reason = "No public key found in assets/ : the app runs unlocked (see LISEZMOI-licences.md)."
+        elif LICENSE["valid"]:
+            status, colour = f"● LICENSED · {info['tier'].upper()}", NEON
+            sub, reason = f"LICENSED  ·  {info['tier'].upper()}", ""
+        else:
+            status, colour, sub = "● LOCKED", "#ff5c8a", "LOCKED"
+            reason = f"Reason : {LICENSE['reason']}"
+        cv.itemconfig(self.lic_status, text=status, fill=colour)
+        cv.itemconfig(self.lic_reason, text=reason)
+        cv.itemconfig(self.logo_sub, text=sub)
+        vals = ["-", "-", "-", "-"]
+        if info:
+            exp = info["expires"]
+            vals = [info["name"] or "-", info["tier"].upper(),
+                    f"{exp.isoformat()}  ({(exp - date.today()).days} days left)" if exp else "Lifetime",
+                    info["key_id"].upper() + ("  ·  bound to this PC" if info["hwid"] else "")]
+        vals.append(lic.format_hwid(LICENSE["hwid"]) if LICENSE["hwid"] else "-")
+        for tid, v in zip(self.lic_vals, vals):
+            cv.itemconfig(tid, text=v)
+
+    def set_lic_msg(self, text, bad=False):
+        self.cv.itemconfig(self.lic_msg_txt, text=text, fill="#ff5c8a" if bad else NEON)
+
+    def license_watch(self):
+        """Revérifie l'expiration chaque minute : une clé qui expire verrouille l'appli en direct."""
+        now = time.time()
+        if now - self._lic_t < 60:
+            return
+        self._lic_t = now
+        if LICENSE["enabled"] and LICENSE["valid"]:
+            check_stored_license()
+            if not LICENSE["valid"]:
+                stop_all()
+                log(f"Licence invalide : {LICENSE['reason']}")
+                self.show_page("license")
+                self.refresh()
+
+    def lic_activate(self, text=None):
+        text = self.lic_entry.get() if text is None else text
+        if not LICENSE["enabled"]:
+            self.set_lic_msg("License system is off : nothing to activate.", bad=True)
+            return
+        if not re.sub(r"\s+", "", str(text)):
+            self.set_lic_msg("Paste a key first.", bad=True)
+            return
+        ok, msg, _ = check_license_text(text)
+        if not ok:
+            self.set_lic_msg(f"Key refused : {msg}", bad=True)
+            log(f"Clé refusée : {msg}")
+            return
+        try:
+            save_license(text)
+        except OSError as e:
+            self.set_lic_msg(f"Cannot save the key : {e}", bad=True)
+            return
+        check_stored_license()
+        self.lic_entry.delete(0, "end")
+        self.set_lic_msg("Key accepted. Welcome !")
+        log("Licence activée")
+        self.refresh()
+
+    def lic_paste(self):
+        try:
+            text = self.root.clipboard_get()
+        except tk.TclError:
+            self.set_lic_msg("The clipboard is empty.", bad=True)
+            return
+        self.lic_entry.delete(0, "end")
+        self.lic_entry.insert(0, text.strip()[:600])
+        self.lic_activate(text)
+
+    def lic_file(self):
+        path = filedialog.askopenfilename(
+            title="Load a key file",
+            filetypes=[("Key files", "*.key *.txt *.sedixkey"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            if Path(path).stat().st_size > 4096:
+                raise OSError("file too big")
+            self.lic_activate(Path(path).read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError) as e:
+            self.set_lic_msg(f"Cannot read this file : {e}", bad=True)
+
+    def lic_remove(self):
+        remove_license()
+        check_stored_license()
+        if LICENSE["enabled"]:
+            stop_all()
+            self.set_lic_msg("Key removed.")
+            log("Licence supprimée")
+            self.show_page("license")
+        self.refresh()
+
+    def lic_copy_hwid(self):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(lic.format_hwid(LICENSE["hwid"]))
+        self.set_lic_msg("Machine ID copied to the clipboard.")
+
+    def reset_hotkeys(self):
+        HOTKEYS.clear()
+        HOTKEYS.update(DEFAULT_HOTKEYS)
+        rebuild_hotkeys()
+        log("Raccourcis remis par défaut")
+        self.changed()
+
+    def reset_game_keys(self):
+        for table in (GAME_KEYS, SLOT_KEYS):
+            for k in table:
+                table[k] = k
+        log("Touches de jeu remises par défaut")
+        self.changed()
+
     def toggle_top(self):
         SETTINGS["topmost"] = not SETTINGS["topmost"]
         self.root.attributes("-topmost", SETTINGS["topmost"])
         self.changed()
+
+    def set_delay(self, v):
+        SETTINGS["start_delay"] = int(v)
+        self.cv.itemconfig(self.delay_txt, text="none" if int(v) == 0 else f"{int(v)} s")
 
     def set_frost(self, v):
         SETTINGS["frosted"] = int(v)
@@ -2076,22 +2594,28 @@ class SedixApp:
         state.update(running=False, loop=False, m1=False, abort=True)
         CAPTURE["active"] = False
         stop_all_runners()
+        self.sync_ui_state()
         save_config()
         self.root.destroy()
 
 
 def main():
-    global kb, ms
+    global kb, ms, MACROS_DIR
     kb = keyboard.Controller()
     ms = mouse.Controller()
 
     extra_paths.extend(Path(a) for a in sys.argv[1:])
+    if not writable_dir(MACROS_DIR):                    # ex. exe dans un dossier protégé
+        MACROS_DIR = CONFIG_DIR / "macros"
     seed_user_files()
-    MACROS_DIR.mkdir(exist_ok=True)
+    MACROS_DIR.mkdir(parents=True, exist_ok=True)
     load_config()
+    init_license()
 
     root = tk.Tk()
     rebuild_combos()
+    if UI_STATE["combo"] in combo_names:
+        state["index"] = combo_names.index(UI_STATE["combo"])
     SedixApp(root)
     log(f"{APP_NAME} prêt")
 
