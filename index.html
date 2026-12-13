@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+<meta name="description" content="SEDIX MACRO - Macro management application for Blox Fruits players.">
 <title>SEDIX MACRO | Official Website</title>
 
 <style>
@@ -46,7 +46,7 @@ header {
 
 nav {
     display: flex;
-    gap: 25px;
+    gap: 22px;
 }
 
 nav a {
@@ -82,6 +82,8 @@ nav a:hover {
     color: #b8c9dc;
     margin: 20px 0 30px;
     font-size: 18px;
+    max-width: 600px;
+    line-height: 1.6;
 }
 
 @keyframes float {
@@ -139,8 +141,15 @@ section {
 section h2 {
     color: #35baff;
     font-size: 35px;
-    margin-bottom: 40px;
+    margin-bottom: 30px;
     text-shadow: 0 0 12px #168de0;
+}
+
+.section-description {
+    color: #b8c9dc;
+    max-width: 750px;
+    margin: 0 auto 40px;
+    line-height: 1.8;
 }
 
 .cards {
@@ -174,7 +183,7 @@ section h2 {
 
 .card p {
     color: #aebed0;
-    line-height: 1.6;
+    line-height: 1.7;
 }
 
 .price {
@@ -184,9 +193,17 @@ section h2 {
     margin: 20px 0;
 }
 
+.payment-note {
+    color: #9eb3ca;
+    margin-top: 25px;
+    line-height: 1.7;
+    font-size: 14px;
+}
+
 #support p {
     color: #b8c9dc;
     margin-bottom: 25px;
+    line-height: 1.7;
 }
 
 .music {
@@ -227,7 +244,7 @@ footer {
 .reveal {
     opacity: 0;
     transform: translateY(25px);
-    transition: .8s;
+    transition: opacity .8s, transform .8s;
 }
 
 .reveal.visible {
@@ -242,12 +259,24 @@ footer {
     }
 
     nav {
-        gap: 15px;
-        font-size: 13px;
+        gap: 13px;
+        font-size: 12px;
     }
 
     section {
         padding: 60px 6%;
+    }
+
+    section h2 {
+        font-size: 28px;
+    }
+}
+
+@media(prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .01ms !important;
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
     }
 }
 </style>
@@ -259,8 +288,10 @@ footer {
     <div class="logo">SEDIX MACRO</div>
 
     <nav>
+        <a href="#about">About</a>
         <a href="#features">Features</a>
         <a href="#pricing">Licences</a>
+        <a href="#payment">Payment</a>
         <a href="#support">Support</a>
     </nav>
 </header>
@@ -268,7 +299,12 @@ footer {
 <!-- HERO -->
 <div class="hero">
     <h1>SEDIX MACRO</h1>
-    <p>Your PvP. Your Advantage.</p>
+
+    <p>
+        Your PvP. Your Advantage.
+        Take control of your macro profiles
+        with a modern and easy-to-use interface.
+    </p>
 
     <a href="https://discord.gg/uj7TmQECp"
        target="_blank"
@@ -278,25 +314,76 @@ footer {
     </a>
 </div>
 
+<!-- ABOUT -->
+<section id="about" class="reveal">
+    <h2>WHAT IS SEDIX MACRO?</h2>
+
+    <p class="section-description">
+        SEDIX MACRO is a macro management application
+        designed for Blox Fruits players.
+        Organize your macros, manage your combos
+        and enjoy a modern, easy-to-use interface.
+        Everything is designed to make managing
+        your profiles simple and convenient.
+    </p>
+</section>
+
 <!-- FEATURES -->
 <section id="features" class="reveal">
-    <h2>Features</h2>
+    <h2>POWERFUL FEATURES</h2>
+
+    <p class="section-description">
+        Discover the tools available in SEDIX MACRO.
+    </p>
 
     <div class="cards">
 
         <div class="card">
-            <h3>Modern Interface</h3>
-            <p>A clean and modern interface with a blue neon design.</p>
+            <h3>⚡ Combo Management</h3>
+            <p>
+                Organize and manage your available
+                PvP macro profiles.
+            </p>
         </div>
 
         <div class="card">
-            <h3>Custom Macros</h3>
-            <p>Organize and manage your macro profiles easily.</p>
+            <h3>🎮 Custom Macros</h3>
+            <p>
+                Configure and manage your
+                available macro profiles.
+            </p>
         </div>
 
         <div class="card">
-            <h3>License System</h3>
-            <p>Access to the application through a license key.</p>
+            <h3>💎 License System</h3>
+            <p>
+                Activate application access
+                using your personal license key.
+            </p>
+        </div>
+
+        <div class="card">
+            <h3>🔵 Modern Interface</h3>
+            <p>
+                Enjoy a clean, modern
+                blue neon interface.
+            </p>
+        </div>
+
+        <div class="card">
+            <h3>🚀 Easy Navigation</h3>
+            <p>
+                Manage your application
+                with simple controls.
+            </p>
+        </div>
+
+        <div class="card">
+            <h3>🛠️ Discord Support</h3>
+            <p>
+                Get assistance and information
+                through our Discord community.
+            </p>
         </div>
 
     </div>
@@ -304,14 +391,23 @@ footer {
 
 <!-- LICENCES -->
 <section id="pricing" class="reveal">
-    <h2>Choose Your Access</h2>
+    <h2>GET YOUR ACCESS</h2>
+
+    <p class="section-description">
+        Interested in SEDIX MACRO?
+        Join our Discord server to ask about
+        available licenses and purchasing options.
+    </p>
 
     <div class="cards">
 
         <div class="card">
             <h3>SEDIX ACCESS</h3>
 
-            <p>Get access to SEDIX MACRO.</p>
+            <p>
+                Application access with
+                license activation.
+            </p>
 
             <div class="price">BUY NOW</div>
 
@@ -319,20 +415,73 @@ footer {
                target="_blank"
                rel="noopener noreferrer"
                class="btn">
-               BUY NOW
+               PURCHASE ACCESS
             </a>
         </div>
 
     </div>
 </section>
 
-<!-- DISCORD -->
+<!-- PAYMENT METHODS -->
+<section id="payment" class="reveal">
+    <h2>PAYMENT METHODS</h2>
+
+    <p class="section-description">
+        Contact us on Discord to check payment
+        availability and receive payment instructions.
+    </p>
+
+    <div class="cards">
+
+        <div class="card">
+            <h3>PayPal</h3>
+            <p>
+                PayPal payment option.
+                Contact us for details.
+            </p>
+        </div>
+
+        <div class="card">
+            <h3>₿ Cryptocurrency</h3>
+            <p>
+                Cryptocurrency payment option.
+                Contact us for supported currencies
+                and payment details.
+            </p>
+        </div>
+
+        <div class="card">
+            <h3>🍎 Blox Fruits</h3>
+            <p>
+                Ask us on Discord whether
+                an in-game fruit exchange is available.
+            </p>
+        </div>
+
+    </div>
+
+    <p class="payment-note">
+        All payment options and terms must be confirmed
+        with the seller before making a transaction.
+    </p>
+
+    <br><br>
+
+    <a href="https://discord.gg/uj7TmQECp"
+       target="_blank"
+       rel="noopener noreferrer"
+       class="btn">
+       CONTACT US TO BUY
+    </a>
+</section>
+
+<!-- DISCORD SUPPORT -->
 <section id="support" class="reveal">
-    <h2>Join Our Community</h2>
+    <h2>JOIN OUR COMMUNITY</h2>
 
     <p>
-        Join our Discord server for purchases,
-        support and updates.
+        Join the SEDIX MACRO Discord server
+        for purchases, support and updates.
     </p>
 
     <a href="https://discord.gg/uj7TmQECp"
@@ -357,7 +506,7 @@ footer {
 
 <script>
 
-// CLICK ANIMATIONS
+// BUTTON CLICK ANIMATIONS
 document.querySelectorAll(".btn, .music").forEach(button => {
 
     button.addEventListener("click", function(event) {
@@ -389,6 +538,7 @@ const observer = new IntersectionObserver(entries => {
 
         if (entry.isIntersecting) {
             entry.target.classList.add("visible");
+            observer.unobserve(entry.target);
         }
 
     });
@@ -403,7 +553,7 @@ document.querySelectorAll(".reveal").forEach(element => {
 const music = document.getElementById("music");
 const musicBtn = document.getElementById("musicBtn");
 
-// Add your MP3 URL here
+// Add your own MP3 URL here
 const musicUrl = "";
 
 musicBtn.addEventListener("click", async () => {
