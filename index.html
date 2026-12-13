@@ -3,54 +3,80 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SEDIX MACRO | Official</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
 body{
- background:#050914;color:white;
- font-family:Arial,sans-serif;
+ background:#050914;color:white;font-family:Arial,sans-serif;
+ overflow-x:hidden;
 }
+#particles{position:fixed;inset:0;z-index:-1;pointer-events:none}
 header{
- padding:24px 8%;display:flex;
- justify-content:space-between;align-items:center;
- border-bottom:1px solid #142b49;
+ position:sticky;top:0;z-index:10;
+ display:flex;justify-content:space-between;align-items:center;
+ padding:22px 8%;background:#050914dd;
+ backdrop-filter:blur(12px);border-bottom:1px solid #163253;
 }
-.logo{font-size:25px;font-weight:900;color:#25aaff}
-nav a{color:#aaa;text-decoration:none;margin-left:22px}
+.logo{font-size:23px;font-weight:900;letter-spacing:2px;color:#28aaff}
+nav a{color:#b6c5d8;text-decoration:none;margin-left:20px;font-size:14px}
+nav a:hover{color:#28aaff}
 .hero{
- min-height:75vh;display:flex;flex-direction:column;
+ min-height:85vh;display:flex;flex-direction:column;
  justify-content:center;align-items:center;text-align:center;
  padding:40px 20px;
- background:radial-gradient(ellipse at center,#102b50 0%,#050914 70%);
+ background:radial-gradient(ellipse at center,#10335b88,transparent 65%);
 }
-.tag{color:#27aaff;letter-spacing:4px;font-size:12px}
-h1{font-size:clamp(42px,8vw,85px);margin:22px 0}
+.tag{color:#35baff;letter-spacing:5px;font-size:12px}
+h1{
+ font-size:clamp(48px,9vw,100px);margin:25px 0;
+ animation:float 4s ease-in-out infinite;
+ text-shadow:0 0 20px #168de077;
+}
 h1 span{color:#28aaff}
-.hero p{color:#aab8ca;max-width:550px;line-height:1.7}
+.hero p{color:#aab8ca;max-width:570px;line-height:1.8}
 .btn{
  display:inline-block;margin-top:30px;padding:15px 30px;
- background:#168de0;color:white;text-decoration:none;
- border-radius:7px;font-weight:bold;
- box-shadow:0 0 25px #168de055;
+ color:white;text-decoration:none;font-weight:bold;
+ background:linear-gradient(100deg,#0877c9,#24b9ff);
+ border-radius:7px;transition:.3s;
+ box-shadow:0 0 22px #168de055;
 }
-section{padding:75px 8%;text-align:center}
-h2{font-size:32px;margin-bottom:35px}
+.btn:hover{transform:translateY(-4px);box-shadow:0 0 35px #168de0aa}
+section{padding:90px 8%;text-align:center}
+h2{font-size:34px;margin-bottom:40px}
 .cards{
  display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
- gap:20px;max-width:1000px;margin:auto;
+ gap:22px;max-width:1000px;margin:auto;
 }
 .card{
- background:#0c1728;border:1px solid #193b60;
- border-radius:12px;padding:30px;
+ background:linear-gradient(145deg,#101f35,#091323);
+ border:1px solid #1a4168;border-radius:14px;
+ padding:32px 24px;transition:.35s;
 }
-.card h3{color:#28aaff;margin-bottom:15px}
-.card p{color:#aab8ca;line-height:1.7}
+.card:hover{transform:translateY(-9px);border-color:#28aaff;box-shadow:0 10px 35px #168de033}
+.card h3{color:#35baff;margin-bottom:15px}
+.card p{color:#aab8ca;line-height:1.8}
+.music{
+ position:fixed;bottom:22px;right:22px;z-index:20;
+ border:1px solid #28aaff;background:#0b1b30;color:white;
+ padding:13px 18px;border-radius:30px;cursor:pointer;
+ box-shadow:0 0 20px #168de055;
+}
 footer{padding:30px;text-align:center;color:#718096;border-top:1px solid #142b49}
-@media(max-width:600px){nav{display:none}}
+.reveal{opacity:0;transform:translateY(30px);transition:.8s}
+.reveal.show{opacity:1;transform:translateY(0)}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+@media(max-width:600px){
+ nav{display:none}section{padding:65px 6%}
+}
 </style>
 </head>
 <body>
+
+<canvas id="particles"></canvas>
+
 <header>
  <div class="logo">SEDIX MACRO</div>
  <nav>
@@ -60,39 +86,107 @@ footer{padding:30px;text-align:center;color:#718096;border-top:1px solid #142b49
  </nav>
 </header>
 
-<div class="hero">
- <div class="tag">OFFICIAL WEBSITE</div>
- <h1>SEDIX <span>MACRO</span></h1>
- <p>Your PvP. Your Advantage. Discover SEDIX MACRO, a gaming macro application designed with a clean interface and customizable features.</p>
- <a class="btn" href="#features">DISCOVER MORE</a>
-</div>
-
-<section id="features">
- <h2>Features</h2>
- <div class="cards">
-  <div class="card"><h3>Easy Interface</h3><p>A clean and simple interface designed for easy navigation.</p></div>
-  <div class="card"><h3>Custom Macros</h3><p>Manage your available macro configurations.</p></div>
-  <div class="card"><h3>License System</h3><p>License-based access to the application.</p></div>
+<main>
+ <div class="hero">
+  <div class="tag">OFFICIAL WEBSITE</div>
+  <h1>SEDIX <span>MACRO</span></h1>
+  <p>Your PvP. Your Advantage.<br>
+  Discover a new experience with a clean interface,
+  customizable configurations and license-based access.</p>
+  <a class="btn" href="#features">EXPLORE SEDIX</a>
  </div>
-</section>
 
-<section id="pricing">
- <h2>Licences</h2>
- <div class="cards">
-  <div class="card">
-   <h3>SEDIX ACCESS</h3>
-   <p>Contact us on Discord to discover available plans and prices.</p>
-   <a class="btn" href="#support">GET ACCESS</a>
+ <section id="features" class="reveal">
+  <h2>Why SEDIX?</h2>
+  <div class="cards">
+   <div class="card">
+    <h3>Modern Interface</h3>
+    <p>A clean, stylish and easy-to-use application.</p>
+   </div>
+   <div class="card">
+    <h3>Custom Macros</h3>
+    <p>Organize and manage your available configurations.</p>
+   </div>
+   <div class="card">
+    <h3>Secure Licensing</h3>
+    <p>License-based access to the application.</p>
+   </div>
   </div>
- </div>
-</section>
+ </section>
 
-<section id="support">
- <h2>Join our community</h2>
- <p style="color:#aab8ca">Need help or want to get access? Join our Discord community.</p>
- <a class="btn" href="https://discord.com/" target="_blank">JOIN DISCORD</a>
-</section>
+ <section id="pricing" class="reveal">
+  <h2>Get Your Access</h2>
+  <div class="cards">
+   <div class="card">
+    <h3>SEDIX ACCESS</h3>
+    <p>Contact our community for current license options and prices.</p>
+    <a class="btn" href="#support">GET ACCESS</a>
+   </div>
+  </div>
+ </section>
+
+ <section id="support" class="reveal">
+  <h2>Join The Community</h2>
+  <p style="color:#aab8ca">Questions? Need support? Join our Discord.</p>
+  <a class="btn" href="https://discord.com/" target="_blank">JOIN DISCORD</a>
+ </section>
+</main>
+
+<button class="music" id="musicBtn">♫ Music: OFF</button>
+<audio id="music" loop preload="none"></audio>
 
 <footer>© 2026 SEDIX MACRO — All rights reserved.</footer>
+
+<script>
+// Floating background particles
+const canvas=document.getElementById("particles");
+const ctx=canvas.getContext("2d");
+let dots=[];
+function resize(){
+ canvas.width=innerWidth;canvas.height=innerHeight;
+ dots=Array.from({length:65},()=>({
+  x:Math.random()*canvas.width,
+  y:Math.random()*canvas.height,
+  r:Math.random()*2+0.5,
+  v:Math.random()*0.35+0.1
+ }));
+}
+function draw(){
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ dots.forEach(p=>{
+  p.y-=p.v;
+  if(p.y<0){p.y=canvas.height;p.x=Math.random()*canvas.width}
+  ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+  ctx.fillStyle="#28aaff88";ctx.fill();
+ });
+ requestAnimationFrame(draw);
+}
+addEventListener("resize",resize);resize();draw();
+
+// Reveal sections
+const observer=new IntersectionObserver(entries=>{
+ entries.forEach(e=>{if(e.isIntersecting)e.target.classList.add("show")});
+},{threshold:.15});
+document.querySelectorAll(".reveal").forEach(el=>observer.observe(el));
+
+// Music button: add your own MP3 URL below
+const audio=document.getElementById("music");
+const musicBtn=document.getElementById("musicBtn");
+const musicUrl="";
+musicBtn.onclick=async()=>{
+ if(!musicUrl){
+  alert("Ajoute d'abord l'URL de ton fichier MP3 dans musicUrl.");
+  return;
+ }
+ if(audio.paused){
+  audio.src=musicUrl;
+  try{await audio.play();musicBtn.textContent="♫ Music: ON"}
+  catch(e){musicBtn.textContent="♫ Press to play"}
+ }else{
+  audio.pause();musicBtn.textContent="♫ Music: OFF";
+ }
+};
+</script>
 </body>
 </html>
+iew 
