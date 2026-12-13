@@ -4,7 +4,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SEDIX MACRO</title>
+
+<title>SEDIX MACRO | Official Website</title>
 
 <style>
 * {
@@ -264,16 +265,25 @@ footer {
     </nav>
 </header>
 
+<!-- HERO -->
 <div class="hero">
     <h1>SEDIX MACRO</h1>
     <p>Your PvP. Your Advantage.</p>
-    <a href="#features" class="btn">DISCOVER</a>
+
+    <a href="https://discord.gg/uj7TmQECp"
+       target="_blank"
+       rel="noopener noreferrer"
+       class="btn">
+       GET ACCESS
+    </a>
 </div>
 
+<!-- FEATURES -->
 <section id="features" class="reveal">
     <h2>Features</h2>
 
     <div class="cards">
+
         <div class="card">
             <h3>Modern Interface</h3>
             <p>A clean and modern interface with a blue neon design.</p>
@@ -288,100 +298,150 @@ footer {
             <h3>License System</h3>
             <p>Access to the application through a license key.</p>
         </div>
+
     </div>
 </section>
 
+<!-- LICENCES -->
 <section id="pricing" class="reveal">
-    <h2>Licences</h2>
+    <h2>Choose Your Access</h2>
 
     <div class="cards">
+
         <div class="card">
             <h3>SEDIX ACCESS</h3>
+
             <p>Get access to SEDIX MACRO.</p>
-            <div class="price">GET ACCESS</div>
-            <a href="#support" class="btn">Contact Us</a>
+
+            <div class="price">BUY NOW</div>
+
+            <a href="https://discord.gg/uj7TmQECp"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="btn">
+               BUY NOW
+            </a>
         </div>
+
     </div>
 </section>
 
+<!-- DISCORD -->
 <section id="support" class="reveal">
-    <h2>Need Help?</h2>
-    <p>Join our Discord community for support and updates.</p>
-    <a href="https://discord.com/" target="_blank" class="btn">
-        JOIN DISCORD
+    <h2>Join Our Community</h2>
+
+    <p>
+        Join our Discord server for purchases,
+        support and updates.
+    </p>
+
+    <a href="https://discord.gg/uj7TmQECp"
+       target="_blank"
+       rel="noopener noreferrer"
+       class="btn">
+       JOIN DISCORD
     </a>
 </section>
 
-<button class="music" id="musicBtn">♫ Music: OFF</button>
+<!-- MUSIC -->
+<button class="music" id="musicBtn">
+    ♫ Music: OFF
+</button>
 
 <audio id="music" loop preload="none"></audio>
 
+<!-- FOOTER -->
 <footer>
     © 2026 SEDIX MACRO. All rights reserved.
 </footer>
 
 <script>
-// Animations au clic
+
+// CLICK ANIMATIONS
 document.querySelectorAll(".btn, .music").forEach(button => {
+
     button.addEventListener("click", function(event) {
+
         const rect = this.getBoundingClientRect();
         const ripple = document.createElement("span");
 
         ripple.className = "ripple";
         ripple.style.width = "10px";
         ripple.style.height = "10px";
-        ripple.style.left = (event.clientX - rect.left - 5) + "px";
-        ripple.style.top = (event.clientY - rect.top - 5) + "px";
+
+        ripple.style.left =
+            (event.clientX - rect.left - 5) + "px";
+
+        ripple.style.top =
+            (event.clientY - rect.top - 5) + "px";
 
         this.appendChild(ripple);
+
         setTimeout(() => ripple.remove(), 600);
     });
+
 });
 
-// Apparition des sections
+// SCROLL ANIMATIONS
 const observer = new IntersectionObserver(entries => {
+
     entries.forEach(entry => {
+
         if (entry.isIntersecting) {
             entry.target.classList.add("visible");
         }
+
     });
+
 }, { threshold: 0.15 });
 
 document.querySelectorAll(".reveal").forEach(element => {
     observer.observe(element);
 });
 
-// Musique
+// MUSIC SYSTEM
 const music = document.getElementById("music");
 const musicBtn = document.getElementById("musicBtn");
 
-// Ajoute ici l'URL d'un fichier MP3 que tu as le droit d'utiliser.
+// Add your MP3 URL here
 const musicUrl = "";
 
 musicBtn.addEventListener("click", async () => {
+
     if (!musicUrl) {
         alert("Add your MP3 URL in the musicUrl variable first.");
         return;
     }
 
     if (music.paused) {
+
         music.src = musicUrl;
 
         try {
+
             await music.play();
+
             musicBtn.textContent = "♫ Music: ON";
             musicBtn.classList.add("playing");
+
         } catch (error) {
+
             alert("Music could not be played.");
+
         }
+
     } else {
+
         music.pause();
+
         musicBtn.textContent = "♫ Music: OFF";
         musicBtn.classList.remove("playing");
+
     }
+
 });
+
 </script>
 
 </body>
 </html>
-iew 
