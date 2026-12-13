@@ -4,280 +4,176 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="SEDIX MACRO - Macro management application for Blox Fruits players.">
-<title>SEDIX MACRO | Official Website</title>
-
+<title>SEDIX MACRO</title>
 <style>
+:root {
+    --blue: #00c8ff;
+    --dark: #050914;
+    --panel: #0c1729;
+    --text: #eaf8ff;
+}
 * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
-}
-
-html {
     scroll-behavior: smooth;
 }
-
 body {
-    background: #050914;
-    color: white;
     font-family: Arial, sans-serif;
+    background: var(--dark);
+    color: var(--text);
     overflow-x: hidden;
 }
-
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(circle at 20% 20%, #003b6355, transparent 35%),
+      radial-gradient(circle at 80% 70%, #005b8b33, transparent 35%);
+}
 header {
+    position: fixed;
+    top: 0;
+    width: 100%;
+    padding: 20px 8%;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 22px 8%;
-    background: #080f20;
-    border-bottom: 1px solid #168de055;
-    position: sticky;
-    top: 0;
-    z-index: 10;
+    background: #050914dd;
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid #00c8ff33;
+    z-index: 100;
 }
-
 .logo {
-    color: #32baff;
-    font-size: 25px;
-    font-weight: bold;
-    text-shadow: 0 0 15px #168de0;
+    font-size: 23px;
+    font-weight: 900;
+    letter-spacing: 3px;
+    color: var(--blue);
+    text-shadow: 0 0 15px #00c8ff;
 }
-
-nav {
-    display: flex;
-    gap: 22px;
-}
-
 nav a {
     color: white;
     text-decoration: none;
+    margin-left: 22px;
+    font-size: 14px;
     transition: .3s;
 }
-
-nav a:hover {
-    color: #32baff;
-    text-shadow: 0 0 12px #168de0;
+nav a:hover { color: var(--blue); }
+.music {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 200;
+    background: #071a2b;
+    border: 1px solid var(--blue);
+    color: white;
+    padding: 13px 18px;
+    border-radius: 30px;
+    cursor: pointer;
+    box-shadow: 0 0 15px #00c8ff55;
 }
-
+.music.playing { background: #007da5; }
+section {
+    padding: 110px 9%;
+    min-height: 65vh;
+}
 .hero {
-    min-height: 85vh;
+    min-height: 100vh;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     text-align: center;
-    padding: 40px 20px;
-    background: radial-gradient(ellipse at center, #10294b 0%, #050914 65%);
 }
-
 .hero h1 {
-    font-size: clamp(45px, 9vw, 85px);
-    color: #35baff;
-    text-shadow: 0 0 15px #168de0, 0 0 35px #168de0;
-    animation: float 3s ease-in-out infinite;
+    font-size: clamp(45px, 9vw, 95px);
+    letter-spacing: 8px;
+    color: white;
+    text-shadow: 0 0 15px var(--blue), 0 0 45px #0077ff;
+    animation: glow 3s infinite alternate;
 }
-
 .hero p {
-    color: #b8c9dc;
-    margin: 20px 0 30px;
+    margin-top: 20px;
+    color: #9bbaca;
     font-size: 18px;
-    max-width: 600px;
-    line-height: 1.6;
 }
-
-@keyframes float {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-10px); }
+@keyframes glow {
+    from { text-shadow: 0 0 10px var(--blue); }
+    to { text-shadow: 0 0 35px var(--blue), 0 0 65px #0077ff; }
 }
-
 .btn {
     display: inline-block;
-    background: linear-gradient(90deg, #0876d1, #27baff);
-    color: white;
-    padding: 14px 28px;
-    border-radius: 8px;
-    text-decoration: none;
+    margin-top: 30px;
+    padding: 15px 30px;
+    background: var(--blue);
+    color: #00111b;
     font-weight: bold;
-    border: none;
-    cursor: pointer;
-    position: relative;
-    overflow: hidden;
-    transition: transform .2s, box-shadow .2s, filter .2s;
-    box-shadow: 0 0 15px #168de055;
+    text-decoration: none;
+    border-radius: 7px;
+    transition: .3s;
+    box-shadow: 0 0 20px #00c8ff55;
 }
-
 .btn:hover {
-    box-shadow: 0 0 25px #168de0;
-    filter: brightness(1.15);
+    transform: translateY(-5px) scale(1.04);
+    box-shadow: 0 0 30px var(--blue);
 }
-
-.btn:active, .music:active {
-    transform: scale(.92);
-    filter: brightness(1.5);
+h2 {
+    color: var(--blue);
+    font-size: 34px;
+    margin-bottom: 25px;
 }
-
-.ripple {
-    position: absolute;
-    border-radius: 50%;
-    background: #ffffff88;
-    transform: scale(0);
-    animation: ripple .55s ease-out;
-    pointer-events: none;
-}
-
-@keyframes ripple {
-    to {
-        transform: scale(25);
-        opacity: 0;
-    }
-}
-
-section {
-    padding: 80px 8%;
-    text-align: center;
-}
-
-section h2 {
-    color: #35baff;
-    font-size: 35px;
-    margin-bottom: 30px;
-    text-shadow: 0 0 12px #168de0;
-}
-
-.section-description {
-    color: #b8c9dc;
+.description {
     max-width: 750px;
-    margin: 0 auto 40px;
     line-height: 1.8;
+    color: #b6cbd8;
 }
-
 .cards {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 25px;
+    gap: 20px;
+    margin-top: 35px;
 }
-
 .card {
-    background: #0b172b;
-    border: 1px solid #168de055;
-    border-radius: 14px;
-    padding: 30px 20px;
-    transition: .3s;
+    padding: 28px;
+    background: linear-gradient(145deg, #101f34, #08111f);
+    border: 1px solid #00c8ff33;
+    border-radius: 12px;
+    transition: .35s;
 }
-
 .card:hover {
     transform: translateY(-8px);
-    border-color: #35baff;
-    box-shadow: 0 0 25px #168de044;
+    border-color: var(--blue);
+    box-shadow: 0 0 25px #00c8ff22;
 }
-
-.card:active {
-    transform: scale(.97);
-}
-
 .card h3 {
-    color: #35baff;
-    margin-bottom: 15px;
+    color: var(--blue);
+    margin-bottom: 12px;
 }
-
 .card p {
-    color: #aebed0;
-    line-height: 1.7;
+    color: #a9bdca;
+    line-height: 1.6;
 }
-
-.price {
-    font-size: 28px;
-    color: #35baff;
-    font-weight: bold;
-    margin: 20px 0;
-}
-
-.payment-note {
-    color: #9eb3ca;
-    margin-top: 25px;
-    line-height: 1.7;
-    font-size: 14px;
-}
-
-#support p {
-    color: #b8c9dc;
-    margin-bottom: 25px;
-    line-height: 1.7;
-}
-
-.music {
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    z-index: 20;
-    background: #0b1c33;
-    color: #35baff;
-    border: 1px solid #35baff;
-    border-radius: 30px;
-    padding: 12px 18px;
-    cursor: pointer;
-    transition: .3s;
-}
-
-.music:hover {
-    box-shadow: 0 0 18px #168de0;
-}
-
-.music.playing {
-    animation: musicPulse 1.5s infinite;
-}
-
-@keyframes musicPulse {
-    0%, 100% { box-shadow: 0 0 10px #168de055; }
-    50% { box-shadow: 0 0 28px #28aaff; }
-}
-
-footer {
-    padding: 25px;
-    text-align: center;
-    background: #080f20;
-    color: #71849b;
-    border-top: 1px solid #168de044;
-}
-
 .reveal {
     opacity: 0;
-    transform: translateY(25px);
-    transition: opacity .8s, transform .8s;
+    transform: translateY(35px);
+    transition: opacity .8s ease, transform .8s ease;
 }
-
-.reveal.visible {
+.reveal.show {
     opacity: 1;
     transform: translateY(0);
 }
-
-@media(max-width: 600px) {
-    header {
-        flex-direction: column;
-        gap: 18px;
-    }
-
-    nav {
-        gap: 13px;
-        font-size: 12px;
-    }
-
-    section {
-        padding: 60px 6%;
-    }
-
-    section h2 {
-        font-size: 28px;
-    }
+footer {
+    padding: 30px;
+    text-align: center;
+    color: #718b9c;
+    border-top: 1px solid #00c8ff22;
 }
-
-@media(prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-        animation-duration: .01ms !important;
-        scroll-behavior: auto !important;
-        transition-duration: .01ms !important;
-    }
+@media(max-width:700px) {
+    header { padding: 15px 5%; }
+    nav { display: none; }
+    section { padding: 100px 7%; }
 }
 </style>
 </head>
@@ -286,311 +182,157 @@ footer {
 
 <header>
     <div class="logo">SEDIX MACRO</div>
-
     <nav>
         <a href="#about">About</a>
         <a href="#features">Features</a>
-        <a href="#pricing">Licences</a>
+        <a href="#license">Access</a>
         <a href="#payment">Payment</a>
         <a href="#support">Support</a>
     </nav>
 </header>
 
-<!-- HERO -->
-<div class="hero">
-    <h1>SEDIX MACRO</h1>
-
-    <p>
-        Your PvP. Your Advantage.
-        Take control of your macro profiles
-        with a modern and easy-to-use interface.
-    </p>
-
-    <a href="https://discord.gg/uj7TmQECp"
-       target="_blank"
-       rel="noopener noreferrer"
-       class="btn">
-       GET ACCESS
-    </a>
-</div>
-
-<!-- ABOUT -->
-<section id="about" class="reveal">
-    <h2>WHAT IS SEDIX MACRO?</h2>
-
-    <p class="section-description">
-        SEDIX MACRO is a macro management application
-        designed for Blox Fruits players.
-        Organize your macros, manage your combos
-        and enjoy a modern, easy-to-use interface.
-        Everything is designed to make managing
-        your profiles simple and convenient.
-    </p>
-</section>
-
-<!-- FEATURES -->
-<section id="features" class="reveal">
-    <h2>POWERFUL FEATURES</h2>
-
-    <p class="section-description">
-        Discover the tools available in SEDIX MACRO.
-    </p>
-
-    <div class="cards">
-
-        <div class="card">
-            <h3>⚡ Combo Management</h3>
-            <p>
-                Organize and manage your available
-                PvP macro profiles.
-            </p>
-        </div>
-
-        <div class="card">
-            <h3>🎮 Custom Macros</h3>
-            <p>
-                Configure and manage your
-                available macro profiles.
-            </p>
-        </div>
-
-        <div class="card">
-            <h3>💎 License System</h3>
-            <p>
-                Activate application access
-                using your personal license key.
-            </p>
-        </div>
-
-        <div class="card">
-            <h3>🔵 Modern Interface</h3>
-            <p>
-                Enjoy a clean, modern
-                blue neon interface.
-            </p>
-        </div>
-
-        <div class="card">
-            <h3>🚀 Easy Navigation</h3>
-            <p>
-                Manage your application
-                with simple controls.
-            </p>
-        </div>
-
-        <div class="card">
-            <h3>🛠️ Discord Support</h3>
-            <p>
-                Get assistance and information
-                through our Discord community.
-            </p>
-        </div>
-
-    </div>
-</section>
-
-<!-- LICENCES -->
-<section id="pricing" class="reveal">
-    <h2>GET YOUR ACCESS</h2>
-
-    <p class="section-description">
-        Interested in SEDIX MACRO?
-        Join our Discord server to ask about
-        available licenses and purchasing options.
-    </p>
-
-    <div class="cards">
-
-        <div class="card">
-            <h3>SEDIX ACCESS</h3>
-
-            <p>
-                Application access with
-                license activation.
-            </p>
-
-            <div class="price">BUY NOW</div>
-
-            <a href="https://discord.gg/uj7TmQECp"
-               target="_blank"
-               rel="noopener noreferrer"
-               class="btn">
-               PURCHASE ACCESS
-            </a>
-        </div>
-
-    </div>
-</section>
-
-<!-- PAYMENT METHODS -->
-<section id="payment" class="reveal">
-    <h2>PAYMENT METHODS</h2>
-
-    <p class="section-description">
-        Contact us on Discord to check payment
-        availability and receive payment instructions.
-    </p>
-
-    <div class="cards">
-
-        <div class="card">
-            <h3>PayPal</h3>
-            <p>
-                PayPal payment option.
-                Contact us for details.
-            </p>
-        </div>
-
-        <div class="card">
-            <h3>₿ Cryptocurrency</h3>
-            <p>
-                Cryptocurrency payment option.
-                Contact us for supported currencies
-                and payment details.
-            </p>
-        </div>
-
-        <div class="card">
-            <h3>🍎 Blox Fruits</h3>
-            <p>
-                Ask us on Discord whether
-                an in-game fruit exchange is available.
-            </p>
-        </div>
-
-    </div>
-
-    <p class="payment-note">
-        All payment options and terms must be confirmed
-        with the seller before making a transaction.
-    </p>
-
-    <br><br>
-
-    <a href="https://discord.gg/uj7TmQECp"
-       target="_blank"
-       rel="noopener noreferrer"
-       class="btn">
-       CONTACT US TO BUY
-    </a>
-</section>
-
-<!-- DISCORD SUPPORT -->
-<section id="support" class="reveal">
-    <h2>JOIN OUR COMMUNITY</h2>
-
-    <p>
-        Join the SEDIX MACRO Discord server
-        for purchases, support and updates.
-    </p>
-
-    <a href="https://discord.gg/uj7TmQECp"
-       target="_blank"
-       rel="noopener noreferrer"
-       class="btn">
-       JOIN DISCORD
-    </a>
-</section>
-
-<!-- MUSIC -->
-<button class="music" id="musicBtn">
-    ♫ Music: OFF
-</button>
-
+<button class="music" id="musicBtn">♫ Music: OFF</button>
 <audio id="music" loop preload="none"></audio>
 
-<!-- FOOTER -->
+<section class="hero">
+    <h1>SEDIX MACRO</h1>
+    <p>Your PvP. Your Advantage.</p>
+    <a class="btn" href="https://discord.gg/uj7TmQECp" target="_blank">
+        GET ACCESS
+    </a>
+</section>
+
+<section id="about" class="reveal">
+    <h2>About SEDIX</h2>
+    <p class="description">
+        SEDIX MACRO is a macro management application designed for
+        Blox Fruits players. Organize your macros, manage your combos
+        and enjoy a modern, easy-to-use interface.
+    </p>
+</section>
+
+<section id="features" class="reveal">
+    <h2>Features</h2>
+    <div class="cards">
+        <div class="card">
+            <h3>Combo Management</h3>
+            <p>Keep your combos organized and accessible.</p>
+        </div>
+        <div class="card">
+            <h3>Custom Macros</h3>
+            <p>Manage your imported and custom macro files.</p>
+        </div>
+        <div class="card">
+            <h3>License System</h3>
+            <p>Access the application with a license key.</p>
+        </div>
+        <div class="card">
+            <h3>Modern Interface</h3>
+            <p>A clean interface with a blue neon design.</p>
+        </div>
+        <div class="card">
+            <h3>Easy Navigation</h3>
+            <p>Find your tools through a simple layout.</p>
+        </div>
+        <div class="card">
+            <h3>Discord Support</h3>
+            <p>Contact us through our Discord community.</p>
+        </div>
+    </div>
+</section>
+
+<section id="license" class="reveal">
+    <h2>Get Your Access</h2>
+    <p class="description">
+        Interested in SEDIX MACRO? Join our Discord server to ask
+        about access, availability and license details.
+    </p>
+    <a class="btn" href="https://discord.gg/uj7TmQECp" target="_blank">
+        BUY NOW
+    </a>
+</section>
+
+<section id="payment" class="reveal">
+    <h2>Payment Methods</h2>
+    <div class="cards">
+        <div class="card">
+            <h3>PayPal</h3>
+            <p>Contact us on Discord for availability and details.</p>
+        </div>
+        <div class="card">
+            <h3>Cryptocurrency</h3>
+            <p>Ask on Discord about supported options.</p>
+        </div>
+        <div class="card">
+            <h3>Blox Fruits</h3>
+            <p>Ask whether an in-game fruit exchange is available.</p>
+        </div>
+    </div>
+</section>
+
+<section id="support" class="reveal">
+    <h2>Need Help?</h2>
+    <p class="description">
+        Join the SEDIX community for questions, updates and support.
+    </p>
+    <a class="btn" href="https://discord.gg/uj7TmQECp" target="_blank">
+        JOIN DISCORD
+    </a>
+</section>
+
 <footer>
-    © 2026 SEDIX MACRO. All rights reserved.
+    © 2026 SEDIX MACRO — All Rights Reserved.
 </footer>
 
 <script>
+/* MUSIC */
+const music = document.getElementById("music");
+const musicBtn = document.getElementById("musicBtn");
+const musicUrl = "./chill.mp3";
 
-// BUTTON CLICK ANIMATIONS
-document.querySelectorAll(".btn, .music").forEach(button => {
-
-    button.addEventListener("click", function(event) {
-
-        const rect = this.getBoundingClientRect();
-        const ripple = document.createElement("span");
-
-        ripple.className = "ripple";
-        ripple.style.width = "10px";
-        ripple.style.height = "10px";
-
-        ripple.style.left =
-            (event.clientX - rect.left - 5) + "px";
-
-        ripple.style.top =
-            (event.clientY - rect.top - 5) + "px";
-
-        this.appendChild(ripple);
-
-        setTimeout(() => ripple.remove(), 600);
-    });
-
+musicBtn.addEventListener("click", async () => {
+    if (music.paused) {
+        music.src = musicUrl;
+        try {
+            await music.play();
+            musicBtn.textContent = "♫ Music: ON";
+            musicBtn.classList.add("playing");
+        } catch (error) {
+            alert("Music could not be played. Check that chill.mp3 is uploaded.");
+        }
+    } else {
+        music.pause();
+        musicBtn.textContent = "♫ Music: OFF";
+        musicBtn.classList.remove("playing");
+    }
 });
 
-// SCROLL ANIMATIONS
+/* SCROLL ANIMATIONS */
 const observer = new IntersectionObserver(entries => {
-
     entries.forEach(entry => {
-
         if (entry.isIntersecting) {
-            entry.target.classList.add("visible");
-            observer.unobserve(entry.target);
+            entry.target.classList.add("show");
         }
-
     });
-
-}, { threshold: 0.15 });
+}, { threshold: 0.12 });
 
 document.querySelectorAll(".reveal").forEach(element => {
     observer.observe(element);
 });
 
-// MUSIC SYSTEM
-const music = document.getElementById("music");
-const musicBtn = document.getElementById("musicBtn");
-
-// Add your own MP3 URL here
-const musicUrl = "";
-
-musicBtn.addEventListener("click", async () => {
-
-    if (!musicUrl) {
-        alert("Add your MP3 URL in the musicUrl variable first.");
-        return;
-    }
-
-    if (music.paused) {
-
-        music.src = musicUrl;
-
-        try {
-
-            await music.play();
-
-            musicBtn.textContent = "♫ Music: ON";
-            musicBtn.classList.add("playing");
-
-        } catch (error) {
-
-            alert("Music could not be played.");
-
-        }
-
-    } else {
-
-        music.pause();
-
-        musicBtn.textContent = "♫ Music: OFF";
-        musicBtn.classList.remove("playing");
-
-    }
-
+/* CLICK RIPPLE */
+document.querySelectorAll("a, button").forEach(element => {
+    element.addEventListener("click", () => {
+        element.animate(
+            [
+                { transform: "scale(1)" },
+                { transform: "scale(0.94)" },
+                { transform: "scale(1)" }
+            ],
+            { duration: 220 }
+        );
+    });
 });
-
 </script>
 
 </body>
