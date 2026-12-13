@@ -1,192 +1,387 @@
 
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEDIX MACRO | Official</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SEDIX MACRO</title>
+
 <style>
-*{margin:0;padding:0;box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{
- background:#050914;color:white;font-family:Arial,sans-serif;
- overflow-x:hidden;
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
 }
-#particles{position:fixed;inset:0;z-index:-1;pointer-events:none}
-header{
- position:sticky;top:0;z-index:10;
- display:flex;justify-content:space-between;align-items:center;
- padding:22px 8%;background:#050914dd;
- backdrop-filter:blur(12px);border-bottom:1px solid #163253;
+
+html {
+    scroll-behavior: smooth;
 }
-.logo{font-size:23px;font-weight:900;letter-spacing:2px;color:#28aaff}
-nav a{color:#b6c5d8;text-decoration:none;margin-left:20px;font-size:14px}
-nav a:hover{color:#28aaff}
-.hero{
- min-height:85vh;display:flex;flex-direction:column;
- justify-content:center;align-items:center;text-align:center;
- padding:40px 20px;
- background:radial-gradient(ellipse at center,#10335b88,transparent 65%);
+
+body {
+    background: #050914;
+    color: white;
+    font-family: Arial, sans-serif;
+    overflow-x: hidden;
 }
-.tag{color:#35baff;letter-spacing:5px;font-size:12px}
-h1{
- font-size:clamp(48px,9vw,100px);margin:25px 0;
- animation:float 4s ease-in-out infinite;
- text-shadow:0 0 20px #168de077;
+
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 22px 8%;
+    background: #080f20;
+    border-bottom: 1px solid #168de055;
+    position: sticky;
+    top: 0;
+    z-index: 10;
 }
-h1 span{color:#28aaff}
-.hero p{color:#aab8ca;max-width:570px;line-height:1.8}
-.btn{
- display:inline-block;margin-top:30px;padding:15px 30px;
- color:white;text-decoration:none;font-weight:bold;
- background:linear-gradient(100deg,#0877c9,#24b9ff);
- border-radius:7px;transition:.3s;
- box-shadow:0 0 22px #168de055;
+
+.logo {
+    color: #32baff;
+    font-size: 25px;
+    font-weight: bold;
+    text-shadow: 0 0 15px #168de0;
 }
-.btn:hover{transform:translateY(-4px);box-shadow:0 0 35px #168de0aa}
-section{padding:90px 8%;text-align:center}
-h2{font-size:34px;margin-bottom:40px}
-.cards{
- display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
- gap:22px;max-width:1000px;margin:auto;
+
+nav {
+    display: flex;
+    gap: 25px;
 }
-.card{
- background:linear-gradient(145deg,#101f35,#091323);
- border:1px solid #1a4168;border-radius:14px;
- padding:32px 24px;transition:.35s;
+
+nav a {
+    color: white;
+    text-decoration: none;
+    transition: .3s;
 }
-.card:hover{transform:translateY(-9px);border-color:#28aaff;box-shadow:0 10px 35px #168de033}
-.card h3{color:#35baff;margin-bottom:15px}
-.card p{color:#aab8ca;line-height:1.8}
-.music{
- position:fixed;bottom:22px;right:22px;z-index:20;
- border:1px solid #28aaff;background:#0b1b30;color:white;
- padding:13px 18px;border-radius:30px;cursor:pointer;
- box-shadow:0 0 20px #168de055;
+
+nav a:hover {
+    color: #32baff;
+    text-shadow: 0 0 12px #168de0;
 }
-footer{padding:30px;text-align:center;color:#718096;border-top:1px solid #142b49}
-.reveal{opacity:0;transform:translateY(30px);transition:.8s}
-.reveal.show{opacity:1;transform:translateY(0)}
-@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
-@media(max-width:600px){
- nav{display:none}section{padding:65px 6%}
+
+.hero {
+    min-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 40px 20px;
+    background: radial-gradient(ellipse at center, #10294b 0%, #050914 65%);
+}
+
+.hero h1 {
+    font-size: clamp(45px, 9vw, 85px);
+    color: #35baff;
+    text-shadow: 0 0 15px #168de0, 0 0 35px #168de0;
+    animation: float 3s ease-in-out infinite;
+}
+
+.hero p {
+    color: #b8c9dc;
+    margin: 20px 0 30px;
+    font-size: 18px;
+}
+
+@keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+}
+
+.btn {
+    display: inline-block;
+    background: linear-gradient(90deg, #0876d1, #27baff);
+    color: white;
+    padding: 14px 28px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-weight: bold;
+    border: none;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    transition: transform .2s, box-shadow .2s, filter .2s;
+    box-shadow: 0 0 15px #168de055;
+}
+
+.btn:hover {
+    box-shadow: 0 0 25px #168de0;
+    filter: brightness(1.15);
+}
+
+.btn:active, .music:active {
+    transform: scale(.92);
+    filter: brightness(1.5);
+}
+
+.ripple {
+    position: absolute;
+    border-radius: 50%;
+    background: #ffffff88;
+    transform: scale(0);
+    animation: ripple .55s ease-out;
+    pointer-events: none;
+}
+
+@keyframes ripple {
+    to {
+        transform: scale(25);
+        opacity: 0;
+    }
+}
+
+section {
+    padding: 80px 8%;
+    text-align: center;
+}
+
+section h2 {
+    color: #35baff;
+    font-size: 35px;
+    margin-bottom: 40px;
+    text-shadow: 0 0 12px #168de0;
+}
+
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 25px;
+}
+
+.card {
+    background: #0b172b;
+    border: 1px solid #168de055;
+    border-radius: 14px;
+    padding: 30px 20px;
+    transition: .3s;
+}
+
+.card:hover {
+    transform: translateY(-8px);
+    border-color: #35baff;
+    box-shadow: 0 0 25px #168de044;
+}
+
+.card:active {
+    transform: scale(.97);
+}
+
+.card h3 {
+    color: #35baff;
+    margin-bottom: 15px;
+}
+
+.card p {
+    color: #aebed0;
+    line-height: 1.6;
+}
+
+.price {
+    font-size: 28px;
+    color: #35baff;
+    font-weight: bold;
+    margin: 20px 0;
+}
+
+#support p {
+    color: #b8c9dc;
+    margin-bottom: 25px;
+}
+
+.music {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 20;
+    background: #0b1c33;
+    color: #35baff;
+    border: 1px solid #35baff;
+    border-radius: 30px;
+    padding: 12px 18px;
+    cursor: pointer;
+    transition: .3s;
+}
+
+.music:hover {
+    box-shadow: 0 0 18px #168de0;
+}
+
+.music.playing {
+    animation: musicPulse 1.5s infinite;
+}
+
+@keyframes musicPulse {
+    0%, 100% { box-shadow: 0 0 10px #168de055; }
+    50% { box-shadow: 0 0 28px #28aaff; }
+}
+
+footer {
+    padding: 25px;
+    text-align: center;
+    background: #080f20;
+    color: #71849b;
+    border-top: 1px solid #168de044;
+}
+
+.reveal {
+    opacity: 0;
+    transform: translateY(25px);
+    transition: .8s;
+}
+
+.reveal.visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+@media(max-width: 600px) {
+    header {
+        flex-direction: column;
+        gap: 18px;
+    }
+
+    nav {
+        gap: 15px;
+        font-size: 13px;
+    }
+
+    section {
+        padding: 60px 6%;
+    }
 }
 </style>
 </head>
+
 <body>
 
-<canvas id="particles"></canvas>
-
 <header>
- <div class="logo">SEDIX MACRO</div>
- <nav>
-  <a href="#features">Features</a>
-  <a href="#pricing">Licences</a>
-  <a href="#support">Support</a>
- </nav>
+    <div class="logo">SEDIX MACRO</div>
+
+    <nav>
+        <a href="#features">Features</a>
+        <a href="#pricing">Licences</a>
+        <a href="#support">Support</a>
+    </nav>
 </header>
 
-<main>
- <div class="hero">
-  <div class="tag">OFFICIAL WEBSITE</div>
-  <h1>SEDIX <span>MACRO</span></h1>
-  <p>Your PvP. Your Advantage.<br>
-  Discover a new experience with a clean interface,
-  customizable configurations and license-based access.</p>
-  <a class="btn" href="#features">EXPLORE SEDIX</a>
- </div>
+<div class="hero">
+    <h1>SEDIX MACRO</h1>
+    <p>Your PvP. Your Advantage.</p>
+    <a href="#features" class="btn">DISCOVER</a>
+</div>
 
- <section id="features" class="reveal">
-  <h2>Why SEDIX?</h2>
-  <div class="cards">
-   <div class="card">
-    <h3>Modern Interface</h3>
-    <p>A clean, stylish and easy-to-use application.</p>
-   </div>
-   <div class="card">
-    <h3>Custom Macros</h3>
-    <p>Organize and manage your available configurations.</p>
-   </div>
-   <div class="card">
-    <h3>Secure Licensing</h3>
-    <p>License-based access to the application.</p>
-   </div>
-  </div>
- </section>
+<section id="features" class="reveal">
+    <h2>Features</h2>
 
- <section id="pricing" class="reveal">
-  <h2>Get Your Access</h2>
-  <div class="cards">
-   <div class="card">
-    <h3>SEDIX ACCESS</h3>
-    <p>Contact our community for current license options and prices.</p>
-    <a class="btn" href="#support">GET ACCESS</a>
-   </div>
-  </div>
- </section>
+    <div class="cards">
+        <div class="card">
+            <h3>Modern Interface</h3>
+            <p>A clean and modern interface with a blue neon design.</p>
+        </div>
 
- <section id="support" class="reveal">
-  <h2>Join The Community</h2>
-  <p style="color:#aab8ca">Questions? Need support? Join our Discord.</p>
-  <a class="btn" href="https://discord.com/" target="_blank">JOIN DISCORD</a>
- </section>
-</main>
+        <div class="card">
+            <h3>Custom Macros</h3>
+            <p>Organize and manage your macro profiles easily.</p>
+        </div>
+
+        <div class="card">
+            <h3>License System</h3>
+            <p>Access to the application through a license key.</p>
+        </div>
+    </div>
+</section>
+
+<section id="pricing" class="reveal">
+    <h2>Licences</h2>
+
+    <div class="cards">
+        <div class="card">
+            <h3>SEDIX ACCESS</h3>
+            <p>Get access to SEDIX MACRO.</p>
+            <div class="price">GET ACCESS</div>
+            <a href="#support" class="btn">Contact Us</a>
+        </div>
+    </div>
+</section>
+
+<section id="support" class="reveal">
+    <h2>Need Help?</h2>
+    <p>Join our Discord community for support and updates.</p>
+    <a href="https://discord.com/" target="_blank" class="btn">
+        JOIN DISCORD
+    </a>
+</section>
 
 <button class="music" id="musicBtn">♫ Music: OFF</button>
+
 <audio id="music" loop preload="none"></audio>
 
-<footer>© 2026 SEDIX MACRO — All rights reserved.</footer>
+<footer>
+    © 2026 SEDIX MACRO. All rights reserved.
+</footer>
 
 <script>
-// Floating background particles
-const canvas=document.getElementById("particles");
-const ctx=canvas.getContext("2d");
-let dots=[];
-function resize(){
- canvas.width=innerWidth;canvas.height=innerHeight;
- dots=Array.from({length:65},()=>({
-  x:Math.random()*canvas.width,
-  y:Math.random()*canvas.height,
-  r:Math.random()*2+0.5,
-  v:Math.random()*0.35+0.1
- }));
-}
-function draw(){
- ctx.clearRect(0,0,canvas.width,canvas.height);
- dots.forEach(p=>{
-  p.y-=p.v;
-  if(p.y<0){p.y=canvas.height;p.x=Math.random()*canvas.width}
-  ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
-  ctx.fillStyle="#28aaff88";ctx.fill();
- });
- requestAnimationFrame(draw);
-}
-addEventListener("resize",resize);resize();draw();
+// Animations au clic
+document.querySelectorAll(".btn, .music").forEach(button => {
+    button.addEventListener("click", function(event) {
+        const rect = this.getBoundingClientRect();
+        const ripple = document.createElement("span");
 
-// Reveal sections
-const observer=new IntersectionObserver(entries=>{
- entries.forEach(e=>{if(e.isIntersecting)e.target.classList.add("show")});
-},{threshold:.15});
-document.querySelectorAll(".reveal").forEach(el=>observer.observe(el));
+        ripple.className = "ripple";
+        ripple.style.width = "10px";
+        ripple.style.height = "10px";
+        ripple.style.left = (event.clientX - rect.left - 5) + "px";
+        ripple.style.top = (event.clientY - rect.top - 5) + "px";
 
-// Music button: add your own MP3 URL below
-const audio=document.getElementById("music");
-const musicBtn=document.getElementById("musicBtn");
-const musicUrl="";
-musicBtn.onclick=async()=>{
- if(!musicUrl){
-  alert("Ajoute d'abord l'URL de ton fichier MP3 dans musicUrl.");
-  return;
- }
- if(audio.paused){
-  audio.src=musicUrl;
-  try{await audio.play();musicBtn.textContent="♫ Music: ON"}
-  catch(e){musicBtn.textContent="♫ Press to play"}
- }else{
-  audio.pause();musicBtn.textContent="♫ Music: OFF";
- }
-};
+        this.appendChild(ripple);
+        setTimeout(() => ripple.remove(), 600);
+    });
+});
+
+// Apparition des sections
+const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+        if (entry.isIntersecting) {
+            entry.target.classList.add("visible");
+        }
+    });
+}, { threshold: 0.15 });
+
+document.querySelectorAll(".reveal").forEach(element => {
+    observer.observe(element);
+});
+
+// Musique
+const music = document.getElementById("music");
+const musicBtn = document.getElementById("musicBtn");
+
+// Ajoute ici l'URL d'un fichier MP3 que tu as le droit d'utiliser.
+const musicUrl = "";
+
+musicBtn.addEventListener("click", async () => {
+    if (!musicUrl) {
+        alert("Add your MP3 URL in the musicUrl variable first.");
+        return;
+    }
+
+    if (music.paused) {
+        music.src = musicUrl;
+
+        try {
+            await music.play();
+            musicBtn.textContent = "♫ Music: ON";
+            musicBtn.classList.add("playing");
+        } catch (error) {
+            alert("Music could not be played.");
+        }
+    } else {
+        music.pause();
+        musicBtn.textContent = "♫ Music: OFF";
+        musicBtn.classList.remove("playing");
+    }
+});
 </script>
+
 </body>
 </html>
 iew 
