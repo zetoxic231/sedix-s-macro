@@ -1,0 +1,98 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SEDIX MACRO | Official</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+ background:#050914;color:white;
+ font-family:Arial,sans-serif;
+}
+header{
+ padding:24px 8%;display:flex;
+ justify-content:space-between;align-items:center;
+ border-bottom:1px solid #142b49;
+}
+.logo{font-size:25px;font-weight:900;color:#25aaff}
+nav a{color:#aaa;text-decoration:none;margin-left:22px}
+.hero{
+ min-height:75vh;display:flex;flex-direction:column;
+ justify-content:center;align-items:center;text-align:center;
+ padding:40px 20px;
+ background:radial-gradient(ellipse at center,#102b50 0%,#050914 70%);
+}
+.tag{color:#27aaff;letter-spacing:4px;font-size:12px}
+h1{font-size:clamp(42px,8vw,85px);margin:22px 0}
+h1 span{color:#28aaff}
+.hero p{color:#aab8ca;max-width:550px;line-height:1.7}
+.btn{
+ display:inline-block;margin-top:30px;padding:15px 30px;
+ background:#168de0;color:white;text-decoration:none;
+ border-radius:7px;font-weight:bold;
+ box-shadow:0 0 25px #168de055;
+}
+section{padding:75px 8%;text-align:center}
+h2{font-size:32px;margin-bottom:35px}
+.cards{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+ gap:20px;max-width:1000px;margin:auto;
+}
+.card{
+ background:#0c1728;border:1px solid #193b60;
+ border-radius:12px;padding:30px;
+}
+.card h3{color:#28aaff;margin-bottom:15px}
+.card p{color:#aab8ca;line-height:1.7}
+footer{padding:30px;text-align:center;color:#718096;border-top:1px solid #142b49}
+@media(max-width:600px){nav{display:none}}
+</style>
+</head>
+<body>
+<header>
+ <div class="logo">SEDIX MACRO</div>
+ <nav>
+  <a href="#features">Features</a>
+  <a href="#pricing">Licences</a>
+  <a href="#support">Support</a>
+ </nav>
+</header>
+
+<div class="hero">
+ <div class="tag">OFFICIAL WEBSITE</div>
+ <h1>SEDIX <span>MACRO</span></h1>
+ <p>Your PvP. Your Advantage. Discover SEDIX MACRO, a gaming macro application designed with a clean interface and customizable features.</p>
+ <a class="btn" href="#features">DISCOVER MORE</a>
+</div>
+
+<section id="features">
+ <h2>Features</h2>
+ <div class="cards">
+  <div class="card"><h3>Easy Interface</h3><p>A clean and simple interface designed for easy navigation.</p></div>
+  <div class="card"><h3>Custom Macros</h3><p>Manage your available macro configurations.</p></div>
+  <div class="card"><h3>License System</h3><p>License-based access to the application.</p></div>
+ </div>
+</section>
+
+<section id="pricing">
+ <h2>Licences</h2>
+ <div class="cards">
+  <div class="card">
+   <h3>SEDIX ACCESS</h3>
+   <p>Contact us on Discord to discover available plans and prices.</p>
+   <a class="btn" href="#support">GET ACCESS</a>
+  </div>
+ </div>
+</section>
+
+<section id="support">
+ <h2>Join our community</h2>
+ <p style="color:#aab8ca">Need help or want to get access? Join our Discord community.</p>
+ <a class="btn" href="https://discord.com/" target="_blank">JOIN DISCORD</a>
+</section>
+
+<footer>© 2026 SEDIX MACRO — All rights reserved.</footer>
+</body>
+</html>
