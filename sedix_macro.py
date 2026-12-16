@@ -1,516 +1,4 @@
 """
-sedix_i18n.py - traductions de Sedix Macro : English, Français, Română, हिन्दी (hindi), العربية (arabe).
-
-Utilisation : tr("texte anglais", nom=valeur) -> texte dans la langue choisie (l'anglais sert de clé ;
-un texte sans traduction s'affiche tel quel).
-
-Arabe : Tk 8.6 ne gère ni la liaison des lettres ni le sens de lecture de droite à gauche. display()
-relie donc les lettres (formes de présentation Unicode, tirées de la base `unicodedata`) et remet le
-texte dans l'ordre visuel. Hindi : la mise en forme est faite par Windows (police Nirmala UI).
-"""
-
-import re
-import unicodedata
-
-LANGS = [("en", "English"), ("fr", "Français"), ("ro", "Română"), ("hi", "हिन्दी"), ("ar", "العربية")]
-CODES = [c for c, _ in LANGS]
-_INDEX = {"fr": 0, "ro": 1, "hi": 2, "ar": 3}
-_state = {"lang": "en"}
-
-# Polices qui contiennent les caractères de la langue (Consolas n'a ni devanagari ni arabe)
-FONT_FOR = {"hi": "Nirmala UI", "ar": "Arial"}
-
-
-def set_language(code):
-    _state["lang"] = code if code in CODES else "en"
-
-
-def get_language():
-    return _state["lang"]
-
-
-def map_font(family):
-    return FONT_FOR.get(_state["lang"], family) if family in ("Consolas", "Segoe UI") else family
-
-
-def detect_language():
-    """Langue du système (fr / ro / hi / ar), sinon anglais."""
-    import locale
-    import warnings
-    code = ""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            code = (locale.getdefaultlocale()[0] or "").lower()
-    except Exception:
-        pass
-    for c in ("fr", "ro", "hi", "ar"):
-        if code.startswith(c):
-            return c
-    return "en"
-
-
-def tr(text, **kw):
-    lang = _state["lang"]
-    out = text
-    if lang != "en":
-        entry = TR.get(text)
-        if entry:
-            out = entry[_INDEX[lang]]
-    return out.format(**kw) if kw else out
-
-
-# ------------------------------------ arabe : liaison + sens de lecture ------------------------------------
-_RIGHT = set("اأإآؤةىدذرزوٱ")                       # se lient seulement à la lettre précédente
-_DUAL = set(chr(c) for c in range(0x0628, 0x064B)) - _RIGHT - {"ء", "ة"}
-_MARKS = set(chr(c) for c in range(0x064B, 0x0653)) | {"ٰ"}
-_FORMS = {}                                          # (lettres de base) -> {forme: caractère de présentation}
-for _cp in range(0xFE70, 0xFEFD):
-    _dec = unicodedata.decomposition(chr(_cp))
-    _tag, _, _rest = _dec.partition(" ")
-    _tag = _tag.strip("<>")
-    if _tag in ("isolated", "final", "initial", "medial") and _rest:
-        _base = tuple(chr(int(x, 16)) for x in _rest.split())
-        if " " not in _base:
-            _FORMS.setdefault(_base, {})[_tag] = chr(_cp)
-_ALEFS = set("اأإآ")
-_MIRROR = str.maketrans("()[]<>«»", ")(][><»«")
-
-
-def _kind(c):
-    if c in _RIGHT:
-        return "R"
-    if c in _DUAL:
-        return "D"
-    if c in _MARKS:
-        return "T"
-    return "N"
-
-
-def shape_arabic(s):
-    """Remplace chaque lettre arabe par sa forme (isolée / initiale / médiane / finale)."""
-    out, i, n = [], 0, len(s)
-    while i < n:
-        c = s[i]
-        k = _kind(c)
-        if k not in "RD":
-            out.append(c)
-            i += 1
-            continue
-        j = i - 1
-        while j >= 0 and _kind(s[j]) == "T":
-            j -= 1
-        prev_joins = j >= 0 and _kind(s[j]) == "D"
-        m = i + 1
-        while m < n and _kind(s[m]) == "T":
-            m += 1
-        if c == "ل" and m < n and s[m] in _ALEFS:             # ligature lam-alef
-            forms = _FORMS.get(("ل", s[m]), {})
-            out.append(forms.get("final" if prev_joins else "isolated", c + s[m]))
-            i = m + 1
-            continue
-        nxt_joins = k == "D" and m < n and _kind(s[m]) in "DR"
-        form = ("medial" if prev_joins and nxt_joins else "final" if prev_joins
-                else "initial" if nxt_joins else "isolated")
-        forms = _FORMS.get((c,), {})
-        out.append(forms.get(form) or forms.get("isolated") or c)
-        i += 1
-    return "".join(out)
-
-
-def _is_rtl(c):
-    return "\u0600" <= c <= "\u06ff" or "\ufb50" <= c <= "\ufdff" or "\ufe70" <= c <= "\ufeff"
-
-
-def _is_ltr(c):
-    return c.isalnum() and not _is_rtl(c)
-
-
-def bidi_visual(s):
-    """Ordre visuel (gauche -> droite) d'un texte de base droite-à-gauche."""
-    types = ["R" if _is_rtl(c) else "L" if _is_ltr(c) else "N" for c in s]
-    for i, t in enumerate(types):                      # neutres : entre deux blocs latins ils restent latins
-        if t == "N":
-            a = next((types[k] for k in range(i - 1, -1, -1) if types[k] != "N"), "R")
-            b = next((types[k] for k in range(i + 1, len(s)) if types[k] != "N"), "R")
-            types[i] = "L" if a == "L" and b == "L" else "R"
-    runs, cur, cur_t = [], "", None
-    for c, t in zip(s, types):
-        if t != cur_t and cur:
-            runs.append((cur_t, cur))
-            cur = ""
-        cur_t, cur = t, cur + c
-    if cur:
-        runs.append((cur_t, cur))
-    return "".join(r if t == "L" else r[::-1].translate(_MIRROR) for t, r in reversed(runs))
-
-
-def display(text):
-    """Texte prêt à être dessiné par Tk (arabe : lettres liées + ordre visuel ; sinon inchangé)."""
-    if _state["lang"] != "ar" or not isinstance(text, str) or not any(_is_rtl(c) for c in text):
-        return text
-    return "\n".join(bidi_visual(shape_arabic(line)) for line in text.split("\n"))
-
-
-# ---------------------------------------- traductions ----------------------------------------
-# "texte anglais": (français, roumain, hindi, arabe)
-TR = {
-    # --- navigation / titres
-    "Macros": ("Macros", "Macro-uri", "मैक्रो", "الماكرو"),
-    "Recorder": ("Enregistreur", "Înregistrator", "रिकॉर्डर", "المسجّل"),
-    "Combos": ("Combos", "Combo-uri", "कॉम्बो", "الكومبو"),
-    "Mouse Jitter": ("Tremblement souris", "Tremur mouse", "माउस कंपन", "اهتزاز الماوس"),
-    "Keybinds": ("Touches", "Taste", "कुंजियाँ", "المفاتيح"),
-    "Tools": ("Outils", "Unelte", "टूल्स", "الأدوات"),
-    "License": ("Licence", "Licență", "लाइसेंस", "الترخيص"),
-    "Macro Control": ("Contrôle des macros", "Control macro", "मैक्रो नियंत्रण", "التحكم بالماكرو"),
-    "engine armed globally": ("moteur armé globalement", "motor armat global", "इंजन ग्लोबली सक्रिय", "المحرك مفعّل عالميًا"),
-    "Ctrl+S quick save": ("Ctrl+S sauvegarde rapide", "Ctrl+S salvare rapidă", "Ctrl+S त्वरित सेव", "Ctrl+S حفظ سريع"),
-    # --- barre du haut
-    "Stay on Top: {state}": ("Dessus : {state}", "Deasupra: {state}", "ऊपर रखें: {state}", "فوق الكل: {state}"),
-    "Frosted: {n}%": ("Verre : {n}%", "Sticlă: {n}%", "फ्रॉस्टेड: {n}%", "زجاج: {n}%"),
-    "● {n} ARMED": ("● {n} ARMÉ", "● {n} ARMAT", "● {n} सक्रिय", "● {n} مفعّل"),
-    "● LOCKED": ("● BLOQUÉ", "● BLOCAT", "● लॉक", "● مقفل"),
-    "ON": ("ON", "ON", "चालू", "تشغيل"),
-    "OFF": ("OFF", "OFF", "बंद", "إيقاف"),
-    # --- page Macros
-    "+ New": ("+ Nouveau", "+ Nou", "+ नया", "+ جديد"),
-    "▶ Start All": ("▶ Tout démarrer", "▶ Pornește tot", "▶ सब शुरू", "▶ تشغيل الكل"),
-    "■ Stop All": ("■ Tout arrêter", "■ Oprește tot", "■ सब रोकें", "■ إيقاف الكل"),
-    "Duplicate": ("Dupliquer", "Duplică", "डुप्लिकेट", "نسخ"),
-    "Delete": ("Supprimer", "Șterge", "हटाएँ", "حذف"),
-    "Start": ("Démarrer", "Pornește", "शुरू", "تشغيل"),
-    "Stop": ("Arrêter", "Oprește", "रोकें", "إيقاف"),
-    "MACROS": ("MACROS", "MACRO-URI", "मैक्रो", "الماكرو"),
-    "TRIGGER": ("DÉCLENCHEUR", "DECLANȘATOR", "ट्रिगर", "المشغّل"),
-    "what starts this macro": ("ce qui lance cette macro", "ce pornește acest macro", "जो इस मैक्रो को शुरू करता है", "ما يبدأ هذا الماكرو"),
-    "OUTPUT": ("SORTIE", "IEȘIRE", "आउटपुट", "المخرجات"),
-    "what the macro performs": ("ce que fait la macro", "ce execută macro-ul", "मैक्रो क्या करता है", "ما ينفذه الماكرو"),
-    "SPEED": ("VITESSE", "VITEZĂ", "गति", "السرعة"),
-    "how fast the output repeats": ("vitesse de répétition de la sortie", "cât de repede se repetă ieșirea",
-                                    "आउटपुट कितनी तेज़ दोहराया जाए", "سرعة تكرار المخرجات"),
-    "Mode": ("Mode", "Mod", "मोड", "الوضع"),
-    "Hold": ("Maintenir", "Ține apăsat", "होल्ड", "ضغط مستمر"),
-    "Toggle": ("Basculer", "Comutare", "टॉगल", "تبديل"),
-    "Min hold (ms)": ("Maintien min. (ms)", "Ținere min. (ms)", "न्यूनतम होल्ड (ms)", "أقل ضغط (ms)"),
-    "0 = any tap  ·  Toggle: press once to start, again to stop": (
-        "0 = tout appui · Basculer : appuie pour lancer/arrêter",
-        "0 = orice atingere · Comutare: apasă pentru pornire/oprire",
-        "0 = कोई भी टैप · टॉगल: एक बार शुरू, फिर रोकें",
-        "0 = أي ضغطة · تبديل: اضغط للتشغيل والإيقاف"),
-    "The output is tapped again and again at the speed set below.": (
-        "La sortie est répétée à la vitesse réglée ci-dessous.", "Ieșirea se repetă la viteza setată mai jos.",
-        "आउटपुट नीचे सेट गति पर बार-बार दबता है।", "تتكرر المخرجات بالسرعة المحددة أدناه."),
-    "Start / Stop test the selected macro.": (
-        "Démarrer / Arrêter teste la macro sélectionnée.", "Pornește / Oprește testează macro-ul selectat.",
-        "शुरू / रोकें चुने हुए मैक्रो को टेस्ट करता है।", "تشغيل / إيقاف لاختبار الماكرو المحدد."),
-    "Fires only while armed and Sedix is not focused.": (
-        "Agit seulement armée, quand Sedix n'a pas le focus.", "Acționează doar când e armat și Sedix nu e activ.",
-        "केवल तब चलता है जब सक्रिय हो और Sedix फ़ोकस में न हो।", "تعمل فقط عند التفعيل وعدم تركيز Sedix."),
-    "{n} presses/sec": ("{n} appuis/s", "{n} apăsări/s", "{n} प्रेस/से", "{n} ضغطة/ث"),
-    "Keyboard": ("Clavier", "Tastatură", "कीबोर्ड", "لوحة المفاتيح"),
-    "Mouse": ("Souris", "Mouse", "माउस", "الماوس"),
-    "Key": ("Touche", "Tastă", "कुंजी", "مفتاح"),
-    "Left": ("Gauche", "Stânga", "बायाँ", "يسار"),
-    "Right": ("Droit", "Dreapta", "दायाँ", "يمين"),
-    "Middle": ("Milieu", "Mijloc", "बीच का", "وسط"),
-    "Button 4": ("Bouton 4", "Buton 4", "बटन 4", "زر 4"),
-    "Button 5": ("Bouton 5", "Buton 5", "बटन 5", "زر 5"),
-    "press a key…": ("appuie sur une touche…", "apasă o tastă…", "कुंजी दबाएँ…", "اضغط مفتاحًا…"),
-    "✎ Capture": ("✎ Capturer", "✎ Capturează", "✎ कैप्चर", "✎ التقاط"),
-    # --- Recorder
-    "RECORDER": ("ENREGISTREUR", "ÎNREGISTRATOR", "रिकॉर्डर", "المسجّل"),
-    "Record your keys and left clicks with their timings, replay them or save them as a combo.": (
-        "Enregistre tes touches et clics gauches avec leur timing, rejoue-les ou sauve-les en combo.",
-        "Înregistrează tastele și clicurile stânga cu timpii lor, redă-le sau salvează-le ca combo.",
-        "अपनी कुंजियाँ और बायाँ क्लिक समय के साथ रिकॉर्ड करें, दोबारा चलाएँ या कॉम्बो में सेव करें।",
-        "سجّل مفاتيحك ونقرات اليسار مع توقيتها، أعد تشغيلها أو احفظها ككومبو."),
-    "PLAY  ▶": ("LIRE  ▶", "REDĂ  ▶", "चलाएँ  ▶", "تشغيل  ▶"),
-    "CLEAR": ("EFFACER", "ȘTERGE", "साफ़ करें", "مسح"),
-    "Name": ("Nom", "Nume", "नाम", "الاسم"),
-    "SAVE AS COMBO": ("SAUVER EN COMBO", "SALVEAZĂ CA COMBO", "कॉम्बो में सेव", "حفظ ككومبو"),
-    "EVENTS": ("ÉVÈNEMENTS", "EVENIMENTE", "इवेंट", "الأحداث"),
-    "● RECORD": ("● ENREGISTRER", "● ÎNREGISTREAZĂ", "● रिकॉर्ड", "● تسجيل"),
-    "■ STOP REC": ("■ ARRÊTER ENREG.", "■ OPREȘTE ÎNREG.", "■ रिकॉर्ड रोकें", "■ إيقاف التسجيل"),
-    "Idle": ("Inactif", "Inactiv", "निष्क्रिय", "خامل"),
-    "{status}  ·  {n} events": ("{status}  ·  {n} évènements", "{status}  ·  {n} evenimente",
-                                "{status}  ·  {n} इवेंट", "{status}  ·  {n} حدث"),
-    # --- Combos
-    "COMBOS": ("COMBOS", "COMBO-URI", "कॉम्बो", "الكومبو"),
-    "IMPORT  .json .txt .tgm .ahk": ("IMPORTER  .json .txt .tgm .ahk", "IMPORT  .json .txt .tgm .ahk",
-                                     "इम्पोर्ट  .json .txt .tgm .ahk", "استيراد  .json .txt .tgm .ahk"),
-    "RELOAD  ({key})": ("RECHARGER  ({key})", "REÎNCARCĂ  ({key})", "रीलोड  ({key})", "إعادة تحميل  ({key})"),
-    "RUN  ▶  ({key})": ("LANCER  ▶  ({key})", "RULEAZĂ  ▶  ({key})", "चलाएँ  ▶  ({key})", "تنفيذ  ▶  ({key})"),
-    "STOP  ■  ({key})": ("ARRÊT  ■  ({key})", "STOP  ■  ({key})", "स्टॉप  ■  ({key})", "إيقاف  ■  ({key})"),
-    "LOOP : {state}  ({key})": ("BOUCLE : {state}  ({key})", "BUCLĂ : {state}  ({key})",
-                                "लूप : {state}  ({key})", "تكرار : {state}  ({key})"),
-    "{key} : next combo": ("{key} : combo suivant", "{key} : combo următor", "{key} : अगला कॉम्बो", "{key} : الكومبو التالي"),
-    "Buttons act immediately (keys go to the active window).": (
-        "Les boutons agissent tout de suite (touches vers la fenêtre active).",
-        "Butoanele acționează imediat (tastele merg în fereastra activă).",
-        "बटन तुरंत काम करते हैं (कुंजियाँ सक्रिय विंडो में जाती हैं)।",
-        "الأزرار تعمل فورًا (المفاتيح تذهب للنافذة النشطة)."),
-    "Buttons start after {n} s : switch to Roblox.": (
-        "Les boutons démarrent après {n} s : passe sur Roblox.", "Butoanele pornesc după {n} s : treci în Roblox.",
-        "बटन {n} सेकंड बाद शुरू होते हैं : Roblox पर जाएँ।", "تبدأ الأزرار بعد {n} ث : انتقل إلى Roblox."),
-    "Files: macros/ (.json .txt .tgm .ahk)": ("Fichiers : macros/ (.json .txt .tgm .ahk)", "Fișiere: macros/ (.json .txt .tgm .ahk)",
-                                              "फ़ाइलें: macros/ (.json .txt .tgm .ahk)", "الملفات: macros/ (.json .txt .tgm .ahk)"),
-    "RELOAD": ("RECHARGER", "REÎNCARCĂ", "रीलोड", "إعادة تحميل"),
-    "RUN  ▶": ("LANCER  ▶", "RULEAZĂ  ▶", "चलाएँ  ▶", "تنفيذ  ▶"),
-    "STOP  ■": ("ARRÊT  ■", "STOP  ■", "स्टॉप  ■", "إيقاف  ■"),
-    # --- Mouse Jitter
-    "MOUSE JITTER": ("TREMBLEMENT SOURIS", "TREMUR MOUSE", "माउस कंपन", "اهتزاز الماوس"),
-    "Shakes the cursor by a few pixels while the trigger is held (or toggled).": (
-        "Secoue le curseur de quelques pixels tant que le déclencheur est tenu (ou activé).",
-        "Zgudui cursorul cu câțiva pixeli cât timp declanșatorul e ținut (sau activat).",
-        "ट्रिगर दबाए रखने (या टॉगल) पर कर्सर को कुछ पिक्सल हिलाता है।",
-        "يهز المؤشر ببضع بكسلات أثناء الضغط على المشغّل (أو تفعيله)."),
-    "JITTER : {state}": ("TREMBLEMENT : {state}", "TREMUR : {state}", "कंपन : {state}", "اهتزاز : {state}"),
-    "Amplitude (px)": ("Amplitude (px)", "Amplitudine (px)", "आयाम (px)", "السعة (px)"),
-    "Interval (ms)": ("Intervalle (ms)", "Interval (ms)", "अंतराल (ms)", "الفاصل (ms)"),
-    "How it works": ("Fonctionnement", "Cum funcționează", "यह कैसे काम करता है", "كيف يعمل"),
-    "Each step moves the mouse by a random offset in [-amplitude, +amplitude]": (
-        "Chaque pas déplace la souris d'un décalage aléatoire dans [-amplitude, +amplitude]",
-        "Fiecare pas mută mouse-ul cu un decalaj aleatoriu în [-amplitudine, +amplitudine]",
-        "हर कदम माउस को [-आयाम, +आयाम] में किसी यादृच्छिक दूरी पर ले जाता है",
-        "كل خطوة تحرك الماوس بإزاحة عشوائية ضمن [-السعة، +السعة]"),
-    "then moves it back, so the cursor never drifts away.": (
-        "puis le ramène, le curseur ne dérive donc jamais.", "apoi îl aduce înapoi, deci cursorul nu se îndepărtează.",
-        "फिर वापस लाता है, इसलिए कर्सर कभी भटकता नहीं।", "ثم يعيده، فلا ينحرف المؤشر أبدًا."),
-    "Arm it with the switch above; it only fires while Sedix is not focused.": (
-        "Active-le avec l'interrupteur ci-dessus ; il n'agit que si Sedix n'a pas le focus.",
-        "Armează-l cu comutatorul de sus; acționează doar când Sedix nu e activ.",
-        "ऊपर के स्विच से सक्रिय करें; यह तभी चलता है जब Sedix फ़ोकस में न हो।",
-        "فعّله بالمفتاح أعلاه؛ يعمل فقط عندما لا يكون Sedix في التركيز."),
-    "Stop everything at any time with the STOP hotkey (Keybinds page).": (
-        "Arrête tout à tout moment avec le raccourci STOP (page Touches).", "Oprește tot oricând cu tasta rapidă STOP (pagina Taste).",
-        "STOP हॉटकी (कुंजियाँ पेज) से कभी भी सब रोकें।", "أوقف كل شيء في أي وقت بمفتاح STOP (صفحة المفاتيح)."),
-    # --- Keybinds
-    "HOTKEYS": ("RACCOURCIS", "TASTE RAPIDE", "हॉटकी", "الاختصارات"),
-    "global shortcuts : work while Roblox is focused": (
-        "raccourcis globaux : actifs même dans Roblox", "scurtături globale : funcționează și în Roblox",
-        "ग्लोबल शॉर्टकट : Roblox में भी काम करते हैं", "اختصارات عامة : تعمل أثناء Roblox"),
-    "RESET HOTKEYS": ("RÉINITIALISER RACCOURCIS", "RESETEAZĂ TASTELE", "हॉटकी रीसेट", "إعادة ضبط الاختصارات"),
-    "Letters, digits, F1-F20, arrows,": ("Lettres, chiffres, F1-F20, flèches,", "Litere, cifre, F1-F20, săgeți,",
-                                         "अक्षर, अंक, F1-F20, तीर,", "أحرف، أرقام، F1-F20، أسهم،"),
-    "space, shift, ctrl, alt, enter, tab.": ("espace, maj, ctrl, alt, entrée, tab.", "spațiu, shift, ctrl, alt, enter, tab.",
-                                             "स्पेस, शिफ्ट, ctrl, alt, एंटर, टैब।", "مسافة، shift، ctrl، alt، enter، tab."),
-    "A key already in use is swapped.": ("Une touche déjà utilisée est échangée.", "O tastă deja folosită este schimbată.",
-                                         "पहले से उपयोग हो रही कुंजी की अदला-बदली होती है।", "المفتاح المستخدم يتم تبديله."),
-    "GAME KEYS": ("TOUCHES DE JEU", "TASTE JOC", "गेम कुंजियाँ", "مفاتيح اللعبة"),
-    "your Roblox keybinds : combos and builds": ("tes touches Roblox : combos et builds", "tastele tale Roblox : combo-uri și build-uri",
-                                                 "आपकी Roblox कुंजियाँ : कॉम्बो और बिल्ड", "مفاتيح Roblox لديك : الكومبو والبنى"),
-    "use Z X C V F and slots 1-6 and adapt to them": (
-        "utilisent Z X C V F et les emplacements 1-6 et s'y adaptent", "folosesc Z X C V F și sloturile 1-6 și se adaptează",
-        "Z X C V F और स्लॉट 1-6 उपयोग होते हैं और उनके अनुसार ढलते हैं", "تستخدم Z X C V F والخانات 1-6 وتتكيف معها"),
-    "RESET GAME KEYS": ("RÉINITIALISER TOUCHES JEU", "RESETEAZĂ TASTE JOC", "गेम कुंजियाँ रीसेट", "إعادة ضبط مفاتيح اللعبة"),
-    "Move {k}": ("Coup {k}", "Mișcare {k}", "मूव {k}", "حركة {k}"),
-    "Slot {n}": ("Case {n}", "Slot {n}", "स्लॉट {n}", "خانة {n}"),
-    "Loop combo": ("Boucle combo", "Buclă combo", "कॉम्बो लूप", "تكرار الكومبو"),
-    "Run combo once": ("Combo une fois", "Combo o dată", "कॉम्बो एक बार", "كومبو مرة واحدة"),
-    "Next combo": ("Combo suivant", "Combo următor", "अगला कॉम्बो", "الكومبو التالي"),
-    "Spam M1": ("Spam M1", "Spam M1", "M1 स्पैम", "سبام M1"),
-    "Reload combos": ("Recharger combos", "Reîncarcă combo", "कॉम्बो रीलोड", "إعادة تحميل"),
-    "Record on / off": ("Enreg. on / off", "Înreg. on / off", "रिकॉर्ड चालू / बंद", "تسجيل تشغيل / إيقاف"),
-    "STOP everything": ("TOUT ARRÊTER", "OPREȘTE TOT", "सब रोकें", "إيقاف الكل"),
-    "Toggle overlay": ("Afficher overlay", "Arată overlay", "ओवरले दिखाएँ", "إظهار/إخفاء"),
-    "Window size": ("Taille fenêtre", "Mărime fereastră", "विंडो आकार", "حجم النافذة"),
-    # --- License
-    "LICENSE": ("LICENCE", "LICENȚĂ", "लाइसेंस", "الترخيص"),
-    "Tier": ("Niveau", "Nivel", "स्तर", "المستوى"),
-    "Expires": ("Expire", "Expiră", "समाप्ति", "ينتهي"),
-    "Key ID": ("ID clé", "ID cheie", "की ID", "معرّف المفتاح"),
-    "Machine ID": ("ID machine", "ID mașină", "मशीन ID", "معرّف الجهاز"),
-    "COPY": ("COPIER", "COPIAZĂ", "कॉपी", "نسخ"),
-    "Send your Machine ID to the seller if your key must be tied to this PC.": (
-        "Envoie ton ID machine au vendeur si ta clé doit être liée à ce PC.",
-        "Trimite ID-ul mașinii vânzătorului dacă cheia trebuie legată de acest PC.",
-        "यदि कुंजी इस PC से जुड़ी होनी चाहिए तो अपना मशीन ID विक्रेता को भेजें।",
-        "أرسل معرّف جهازك للبائع إذا كان المفتاح مرتبطًا بهذا الجهاز."),
-    "ACTIVATE": ("ACTIVER", "ACTIVEAZĂ", "सक्रिय करें", "تفعيل"),
-    "Paste your key, or load the key file you received.": (
-        "Colle ta clé, ou charge le fichier de clé reçu.", "Lipește cheia sau încarcă fișierul primit.",
-        "अपनी कुंजी पेस्ट करें या मिली हुई कुंजी फ़ाइल लोड करें।", "الصق مفتاحك أو حمّل ملف المفتاح الذي استلمته."),
-    "PASTE KEY": ("COLLER LA CLÉ", "LIPEȘTE CHEIA", "कुंजी पेस्ट", "لصق المفتاح"),
-    "LOAD KEY FILE": ("CHARGER FICHIER", "ÎNCARCĂ FIȘIER", "फ़ाइल लोड", "تحميل ملف"),
-    "REMOVE KEY": ("RETIRER LA CLÉ", "ȘTERGE CHEIA", "कुंजी हटाएँ", "حذف المفتاح"),
-    "Keys are signed : they cannot be forged or edited.": (
-        "Les clés sont signées : impossible de les falsifier.", "Cheile sunt semnate : nu pot fi falsificate.",
-        "कुंजियाँ हस्ताक्षरित हैं : उन्हें नकली या संपादित नहीं किया जा सकता।", "المفاتيح موقّعة : لا يمكن تزويرها أو تعديلها."),
-    "An expired key locks the app again automatically.": (
-        "Une clé expirée reverrouille l'appli automatiquement.", "O cheie expirată blochează din nou aplicația automat.",
-        "समाप्त कुंजी ऐप को अपने आप फिर लॉक कर देती है।", "المفتاح المنتهي يقفل التطبيق تلقائيًا."),
-    "Locked : macros, combos, recorder playback and hotkey actions do nothing.": (
-        "Verrouillé : macros, combos, lecture et raccourcis sont inactifs.", "Blocat : macro-uri, combo-uri, redare și scurtături sunt inactive.",
-        "लॉक : मैक्रो, कॉम्बो, रिकॉर्डर प्लेबैक और हॉटकी काम नहीं करते।", "مقفل : الماكرو والكومبو وإعادة التسجيل والاختصارات لا تعمل."),
-    "● LICENSE SYSTEM OFF": ("● SYSTÈME DE LICENCE INACTIF", "● SISTEM DE LICENȚĂ INACTIV", "● लाइसेंस सिस्टम बंद", "● نظام الترخيص متوقف"),
-    "● LICENSED · {tier}": ("● LICENCIÉ · {tier}", "● LICENȚIAT · {tier}", "● लाइसेंस प्राप्त · {tier}", "● مرخّص · {tier}"),
-    "LICENSED  ·  {tier}": ("LICENCIÉ  ·  {tier}", "LICENȚIAT  ·  {tier}", "लाइसेंस  ·  {tier}", "مرخّص  ·  {tier}"),
-    "LOCKED": ("BLOQUÉ", "BLOCAT", "लॉक", "مقفل"),
-    "Reason : {reason}": ("Raison : {reason}", "Motiv : {reason}", "कारण : {reason}", "السبب : {reason}"),
-    "No public key found in assets/ : the app runs unlocked (see LISEZMOI-licences.md).": (
-        "Aucune clé publique dans assets/ : l'appli fonctionne librement (voir LISEZMOI-licences.md).",
-        "Nicio cheie publică în assets/ : aplicația rulează liber (vezi LISEZMOI-licences.md).",
-        "assets/ में कोई सार्वजनिक कुंजी नहीं : ऐप खुला चलता है (LISEZMOI-licences.md देखें)।",
-        "لا يوجد مفتاح عام في assets/ : التطبيق يعمل بحرية (انظر LISEZMOI-licences.md)."),
-    "Lifetime": ("À vie", "Pe viață", "आजीवन", "مدى الحياة"),
-    "{date}  ({n} days left)": ("{date}  ({n} jours restants)", "{date}  ({n} zile rămase)", "{date}  ({n} दिन शेष)", "{date}  (متبقي {n} يوم)"),
-    "bound to this PC": ("lié à ce PC", "legat de acest PC", "इस PC से जुड़ा", "مرتبط بهذا الجهاز"),
-    "License system is off : nothing to activate.": (
-        "Système de licence inactif : rien à activer.", "Sistemul de licență e inactiv : nimic de activat.",
-        "लाइसेंस सिस्टम बंद है : सक्रिय करने को कुछ नहीं।", "نظام الترخيص متوقف : لا شيء للتفعيل."),
-    "Paste a key first.": ("Colle d'abord une clé.", "Lipește mai întâi o cheie.", "पहले कुंजी पेस्ट करें।", "الصق مفتاحًا أولًا."),
-    "Key refused : {reason}": ("Clé refusée : {reason}", "Cheie respinsă : {reason}", "कुंजी अस्वीकृत : {reason}", "تم رفض المفتاح : {reason}"),
-    "Cannot save the key : {err}": ("Impossible d'enregistrer la clé : {err}", "Nu pot salva cheia : {err}",
-                                    "कुंजी सेव नहीं हो सकी : {err}", "تعذّر حفظ المفتاح : {err}"),
-    "Key accepted. Welcome !": ("Clé acceptée. Bienvenue !", "Cheie acceptată. Bun venit !", "कुंजी स्वीकृत। स्वागत है !", "تم قبول المفتاح. مرحبًا !"),
-    "The clipboard is empty.": ("Le presse-papiers est vide.", "Clipboard-ul este gol.", "क्लिपबोर्ड खाली है।", "الحافظة فارغة."),
-    "Cannot read this file : {err}": ("Impossible de lire ce fichier : {err}", "Nu pot citi fișierul : {err}",
-                                      "यह फ़ाइल पढ़ी नहीं जा सकी : {err}", "تعذّرت قراءة هذا الملف : {err}"),
-    "Key removed.": ("Clé retirée.", "Cheie ștearsă.", "कुंजी हटा दी गई।", "تمت إزالة المفتاح."),
-    "Machine ID copied to the clipboard.": ("ID machine copié dans le presse-papiers.", "ID mașină copiat în clipboard.",
-                                            "मशीन ID क्लिपबोर्ड में कॉपी हुआ।", "تم نسخ معرّف الجهاز إلى الحافظة."),
-    # raisons de refus d'une clé
-    "unknown key format (it must start with SDX1-)": (
-        "format de clé inconnu (elle doit commencer par SDX1-)", "format de cheie necunoscut (trebuie să înceapă cu SDX1-)",
-        "अज्ञात कुंजी प्रारूप (SDX1- से शुरू होना चाहिए)", "تنسيق مفتاح غير معروف (يجب أن يبدأ بـ SDX1-)"),
-    "unreadable key (missing characters ?)": ("clé illisible (caractères manquants ?)", "cheie ilizibilă (caractere lipsă ?)",
-                                              "कुंजी पढ़ी नहीं जा सकती (अक्षर छूटे ?)", "مفتاح غير مقروء (أحرف ناقصة ؟)"),
-    "key too short (copied entirely ?)": ("clé trop courte (copiée en entier ?)", "cheie prea scurtă (copiată complet ?)",
-                                          "कुंजी बहुत छोटी (पूरी कॉपी की ?)", "المفتاح قصير جدًا (نُسخ كاملًا ؟)"),
-    "invalid signature : the key is wrong or was modified": (
-        "signature invalide : clé fausse ou modifiée", "semnătură invalidă : cheie greșită sau modificată",
-        "अमान्य हस्ताक्षर : कुंजी गलत या बदली गई", "توقيع غير صالح : المفتاح خاطئ أو معدّل"),
-    "unsupported key version : update the app": (
-        "version de clé non supportée : mets l'appli à jour", "versiune de cheie nesuportată : actualizează aplicația",
-        "असमर्थित कुंजी संस्करण : ऐप अपडेट करें", "إصدار مفتاح غير مدعوم : حدّث التطبيق"),
-    "key revoked": ("clé révoquée", "cheie revocată", "कुंजी रद्द की गई", "تم إلغاء المفتاح"),
-    "key expired on {date}": ("clé expirée le {date}", "cheie expirată la {date}", "कुंजी {date} को समाप्त हुई", "انتهى المفتاح في {date}"),
-    "key tied to another PC": ("clé liée à un autre PC", "cheie legată de alt PC", "कुंजी किसी अन्य PC से जुड़ी है", "المفتاح مرتبط بجهاز آخر"),
-    "no key saved": ("aucune clé enregistrée", "nicio cheie salvată", "कोई कुंजी सेव नहीं", "لا يوجد مفتاح محفوظ"),
-    # --- Tools
-    "SETTINGS": ("PARAMÈTRES", "SETĂRI", "सेटिंग्स", "الإعدادات"),
-    "STAY ON TOP : {state}": ("AU-DESSUS : {state}", "DEASUPRA : {state}", "हमेशा ऊपर : {state}", "دائمًا فوق : {state}"),
-    "SAVE CONFIG  (Ctrl+S)": ("SAUVER CONFIG  (Ctrl+S)", "SALVEAZĂ CONFIG  (Ctrl+S)", "कॉन्फ़िग सेव  (Ctrl+S)", "حفظ الإعدادات  (Ctrl+S)"),
-    "Frosted glass": ("Verre dépoli", "Sticlă mată", "फ्रॉस्टेड ग्लास", "زجاج مصنفر"),
-    "Start delay": ("Délai de départ", "Întârziere start", "शुरू में देरी", "تأخير البدء"),
-    "Opacity": ("Opacité", "Opacitate", "पारदर्शिता", "العتامة"),
-    "Window": ("Fenêtre", "Fereastră", "विंडो", "النافذة"),
-    "NORMAL": ("NORMAL", "NORMAL", "सामान्य", "عادي"),
-    "SEMI-FULL": ("SEMI-PLEIN", "SEMI-COMPLET", "अर्ध-पूर्ण", "شبه كامل"),
-    "FULLSCREEN": ("PLEIN ÉCRAN", "ECRAN COMPLET", "फ़ुल स्क्रीन", "ملء الشاشة"),
-    "OPEN CONFIG FOLDER": ("OUVRIR DOSSIER CONFIG", "DESCHIDE DOSAR CONFIG", "कॉन्फ़िग फ़ोल्डर खोलें", "فتح مجلد الإعدادات"),
-    "OPEN MACROS FOLDER": ("OUVRIR DOSSIER MACROS", "DESCHIDE DOSAR MACRO", "मैक्रो फ़ोल्डर खोलें", "فتح مجلد الماكرو"),
-    "JOURNAL": ("JOURNAL", "JURNAL", "लॉग", "السجل"),
-    "none": ("aucun", "niciunul", "कोई नहीं", "بدون"),
-    "Config : {path}": ("Config : {path}", "Config : {path}", "कॉन्फ़िग : {path}", "الإعدادات : {path}"),
-    # --- messages du journal
-    "[import] {stem}.ahk : truncated to {n} steps": (
-        "[import] {stem}.ahk : tronqué à {n} étapes", "[import] {stem}.ahk : trunchiat la {n} pași",
-        "[import] {stem}.ahk : {n} चरणों तक काटा गया", "[import] {stem}.ahk : تم الاقتطاع إلى {n} خطوة"),
-    "[import] {stem}.ahk : {n} unsupported AutoHotkey line(s)/element(s) ignored": (
-        "[import] {stem}.ahk : {n} ligne(s)/élément(s) AutoHotkey non supporté(s), ignoré(s)",
-        "[import] {stem}.ahk : {n} linie/elemente AutoHotkey nesuportate, ignorate",
-        "[import] {stem}.ahk : {n} असमर्थित AutoHotkey पंक्तियाँ/तत्व छोड़े गए",
-        "[import] {stem}.ahk : تم تجاهل {n} سطر/عنصر AutoHotkey غير مدعوم"),
-    "[import] {name} ignored -> {err}": ("[import] {name} ignoré -> {err}", "[import] {name} ignorat -> {err}",
-                                         "[import] {name} छोड़ा गया -> {err}", "[import] {name} تم تجاهله -> {err}"),
-    "[import] {name} : {n} macro(s)": ("[import] {name} : {n} macro(s)", "[import] {name} : {n} macro-uri",
-                                       "[import] {name} : {n} मैक्रो", "[import] {name} : {n} ماكرو"),
-    "License required : enter your key in the License page": (
-        "Licence requise : entre ta clé dans la page Licence", "Licență necesară : introdu cheia în pagina Licență",
-        "लाइसेंस आवश्यक : लाइसेंस पेज में अपनी कुंजी डालें", "الترخيص مطلوب : أدخل مفتاحك في صفحة الترخيص"),
-    "Public key unreadable : {err}": ("Clé publique illisible : {err}", "Cheia publică nu poate fi citită : {err}",
-                                      "सार्वजनिक कुंजी पढ़ी नहीं गई : {err}", "تعذّرت قراءة المفتاح العام : {err}"),
-    "License system disabled (no public key in assets/)": (
-        "Système de licence désactivé (aucune clé publique dans assets/)", "Sistem de licență dezactivat (nicio cheie publică în assets/)",
-        "लाइसेंस सिस्टम बंद (assets/ में कोई सार्वजनिक कुंजी नहीं)", "نظام الترخيص معطّل (لا مفتاح عام في assets/)"),
-    "License valid": ("Licence valide", "Licență validă", "लाइसेंस मान्य", "الترخيص صالح"),
-    "License required : {reason}": ("Licence requise : {reason}", "Licență necesară : {reason}", "लाइसेंस आवश्यक : {reason}", "الترخيص مطلوب : {reason}"),
-    "{key} was already used : the two hotkeys are swapped": (
-        "{key} était déjà pris : les deux raccourcis sont échangés", "{key} era deja folosită : cele două taste sunt schimbate",
-        "{key} पहले से उपयोग में था : दोनों हॉटकी बदल दी गईं", "{key} مستخدم مسبقًا : تم تبديل الاختصارين"),
-    "{n} combo(s) available": ("{n} combo(s) disponible(s)", "{n} combo-uri disponibile", "{n} कॉम्बो उपलब्ध", "{n} كومبو متاح"),
-    "Configuration saved : {path}": ("Configuration enregistrée : {path}", "Configurație salvată : {path}",
-                                     "कॉन्फ़िगरेशन सेव हुआ : {path}", "تم حفظ الإعدادات : {path}"),
-    "Cannot save ({path}) : {err}": ("Sauvegarde impossible ({path}) : {err}", "Nu pot salva ({path}) : {err}",
-                                     "सेव नहीं हो सका ({path}) : {err}", "تعذّر الحفظ ({path}) : {err}"),
-    "Configuration unreadable ({err}) : backup copy {name}": (
-        "Configuration illisible ({err}) : copie de sécurité {name}", "Configurație ilizibilă ({err}) : copie de siguranță {name}",
-        "कॉन्फ़िगरेशन पढ़ा नहीं गया ({err}) : बैकअप प्रति {name}", "الإعدادات غير مقروءة ({err}) : نسخة احتياطية {name}"),
-    "Configuration unreadable ({err})": ("Configuration illisible ({err})", "Configurație ilizibilă ({err})",
-                                         "कॉन्फ़िगरेशन पढ़ा नहीं गया ({err})", "الإعدادات غير مقروءة ({err})"),
-    "Macro {i} ignored : {err}": ("Macro {i} ignorée : {err}", "Macro {i} ignorat : {err}", "मैक्रो {i} छोड़ा गया : {err}", "تم تجاهل الماكرو {i} : {err}"),
-    "No configuration found : default values ({path})": (
-        "Aucune configuration trouvée : valeurs par défaut ({path})", "Nicio configurație găsită : valori implicite ({path})",
-        "कोई कॉन्फ़िगरेशन नहीं मिला : डिफ़ॉल्ट मान ({path})", "لم يتم العثور على إعدادات : قيم افتراضية ({path})"),
-    "Old configuration imported from {path}": ("Ancienne configuration reprise depuis {path}", "Configurație veche preluată din {path}",
-                                               "पुराना कॉन्फ़िगरेशन {path} से लिया गया", "تم استيراد إعدادات قديمة من {path}"),
-    "Configuration loaded : {n} macro(s) · {path}": ("Configuration chargée : {n} macro(s) · {path}", "Configurație încărcată : {n} macro-uri · {path}",
-                                                     "कॉन्फ़िगरेशन लोड : {n} मैक्रो · {path}", "تم تحميل الإعدادات : {n} ماكرو · {path}"),
-    "Cannot open the folder : {err}": ("Impossible d'ouvrir le dossier : {err}", "Nu pot deschide dosarul : {err}",
-                                       "फ़ोल्डर खोला नहीं जा सका : {err}", "تعذّر فتح المجلد : {err}"),
-    "STOP : loop, M1 spam and macros stopped": ("STOP : boucle, spam M1 et macros arrêtés", "STOP : bucla, spam-ul M1 și macro-urile oprite",
-                                                "STOP : लूप, M1 स्पैम और मैक्रो रुके", "إيقاف : تم إيقاف التكرار وسبام M1 والماكرو"),
-    "Loop : {state}": ("Boucle : {state}", "Buclă : {state}", "लूप : {state}", "التكرار : {state}"),
-    "M1 spam : {state}": ("Spam M1 : {state}", "Spam M1 : {state}", "M1 स्पैम : {state}", "سبام M1 : {state}"),
-    "Active combo : {name}": ("Combo actif : {name}", "Combo activ : {name}", "सक्रिय कॉम्बो : {name}", "الكومبو النشط : {name}"),
-    "Unsupported key (letters, digits, F1-F20, arrows, space, shift, ctrl, alt...)": (
-        "Touche non supportée (lettres, chiffres, F1-F20, flèches, espace, shift, ctrl, alt...)",
-        "Tastă nesuportată (litere, cifre, F1-F20, săgeți, spațiu, shift, ctrl, alt...)",
-        "असमर्थित कुंजी (अक्षर, अंक, F1-F20, तीर, स्पेस, shift, ctrl, alt...)",
-        "مفتاح غير مدعوم (أحرف، أرقام، F1-F20، أسهم، مسافة، shift، ctrl، alt...)"),
-    "Background ignored ({name}) : {err}": ("Fond ignoré ({name}) : {err}", "Fundal ignorat ({name}) : {err}",
-                                            "बैकग्राउंड छोड़ा गया ({name}) : {err}", "تم تجاهل الخلفية ({name}) : {err}"),
-    "Fallback background unreadable : {err}": ("Fond de secours illisible : {err}", "Fundal de rezervă ilizibil : {err}",
-                                               "बैकअप बैकग्राउंड पढ़ा नहीं गया : {err}", "الخلفية الاحتياطية غير مقروءة : {err}"),
-    "Keyboard only for this key": ("Clavier uniquement pour cette touche", "Doar tastatură pentru această tastă",
-                                   "इस कुंजी के लिए केवल कीबोर्ड", "لوحة المفاتيح فقط لهذا المفتاح"),
-    "Pillow is required to enlarge the window : pip install pillow": (
-        "Pillow est nécessaire pour agrandir la fenêtre : pip install pillow", "Pillow este necesar pentru mărirea ferestrei : pip install pillow",
-        "विंडो बड़ी करने के लिए Pillow चाहिए : pip install pillow", "يلزم Pillow لتكبير النافذة : pip install pillow"),
-    "Window : normal size": ("Fenêtre : taille normale", "Fereastră : mărime normală", "विंडो : सामान्य आकार", "النافذة : الحجم العادي"),
-    "Window : semi fullscreen": ("Fenêtre : semi plein écran", "Fereastră : semi ecran complet", "विंडो : अर्ध फ़ुल स्क्रीन", "النافذة : شبه ملء الشاشة"),
-    "Window : fullscreen (Esc to go back)": ("Fenêtre : plein écran (Échap pour revenir)", "Fereastră : ecran complet (Esc pentru revenire)",
-                                             "विंडो : फ़ुल स्क्रीन (वापसी के लिए Esc)", "النافذة : ملء الشاشة (Esc للرجوع)"),
-    "Locked : enter a valid key to use the other pages": (
-        "Verrouillé : entre une clé valide pour utiliser les autres pages", "Blocat : introdu o cheie validă pentru celelalte pagini",
-        "लॉक : अन्य पेज के लिए मान्य कुंजी डालें", "مقفل : أدخل مفتاحًا صالحًا لاستخدام الصفحات الأخرى"),
-    "Press a key or a mouse button... (Esc to cancel)": (
-        "Appuie sur une touche ou un bouton de souris... (Échap pour annuler)", "Apasă o tastă sau un buton de mouse... (Esc pentru anulare)",
-        "कोई कुंजी या माउस बटन दबाएँ... (रद्द करने के लिए Esc)", "اضغط مفتاحًا أو زر ماوس... (Esc للإلغاء)"),
-    "{n} macro(s) armed": ("{n} macro(s) armée(s)", "{n} macro-uri armate", "{n} मैक्रो सक्रिय", "تم تفعيل {n} ماكرو"),
-    "All macros are disarmed": ("Toutes les macros sont désarmées", "Toate macro-urile sunt dezarmate", "सभी मैक्रो निष्क्रिय", "تم إيقاف تفعيل كل الماكرو"),
-    "Recording... ({key} to stop)": ("Enregistrement en cours... ({key} pour arrêter)", "Înregistrare în curs... ({key} pentru oprire)",
-                                     "रिकॉर्डिंग जारी... (रोकने के लिए {key})", "جارٍ التسجيل... ({key} للإيقاف)"),
-    "Recording finished : {n} event(s)": ("Enregistrement terminé : {n} évènement(s)", "Înregistrare terminată : {n} evenimente",
-                                          "रिकॉर्डिंग पूरी : {n} इवेंट", "انتهى التسجيل : {n} حدث"),
-    "Nothing to replay : record something first": ("Rien à rejouer : enregistre d'abord quelque chose", "Nimic de redat : înregistrează mai întâi",
-                                                   "दोबारा चलाने को कुछ नहीं : पहले रिकॉर्ड करें", "لا شيء لإعادة تشغيله : سجّل شيئًا أولًا"),
-    "Nothing to save : record something first": ("Rien à sauvegarder : enregistre d'abord quelque chose", "Nimic de salvat : înregistrează mai întâi",
-                                                 "सेव करने को कुछ नहीं : पहले रिकॉर्ड करें", "لا شيء للحفظ : سجّل شيئًا أولًا"),
-    "Cannot save : {err}": ("Sauvegarde impossible : {err}", "Nu pot salva : {err}", "सेव नहीं हो सका : {err}", "تعذّر الحفظ : {err}"),
-    "Combo « {name} » saved ({n} steps)": ("Combo « {name} » enregistré ({n} étapes)", "Combo « {name} » salvat ({n} pași)",
-                                           "कॉम्बो « {name} » सेव ({n} चरण)", "تم حفظ الكومبو « {name} » ({n} خطوة)"),
-    ", {n} non-left click(s) ignored": (", {n} clic(s) non gauche ignoré(s)", ", {n} clicuri non-stânga ignorate",
-                                        ", {n} गैर-बायाँ क्लिक छोड़े गए", "، تم تجاهل {n} نقرة غير يسارية"),
-    "Import failed ({name}) : {err}": ("Import impossible ({name}) : {err}", "Import eșuat ({name}) : {err}",
-                                       "इम्पोर्ट विफल ({name}) : {err}", "فشل الاستيراد ({name}) : {err}"),
-    "{n} file(s) copied to {path}": ("{n} fichier(s) copié(s) dans {path}", "{n} fișiere copiate în {path}",
-                                     "{n} फ़ाइलें {path} में कॉपी हुईं", "تم نسخ {n} ملف إلى {path}"),
-    "Combo running : cannot reload right now": ("Combo en cours : recharge impossible pour l'instant", "Combo în curs : nu pot reîncărca acum",
-                                                "कॉम्बो चल रहा है : अभी रीलोड नहीं हो सकता", "الكومبو قيد التشغيل : لا يمكن إعادة التحميل الآن"),
-    "Starting in {n} s... switch to Roblox": ("Démarrage dans {n} s... passe sur Roblox", "Pornire în {n} s... treci în Roblox",
-                                              "{n} सेकंड में शुरू... Roblox पर जाएँ", "البدء بعد {n} ث... انتقل إلى Roblox"),
-    "License invalid : {reason}": ("Licence invalide : {reason}", "Licență invalidă : {reason}", "लाइसेंस अमान्य : {reason}", "الترخيص غير صالح : {reason}"),
-    "License activated": ("Licence activée", "Licență activată", "लाइसेंस सक्रिय", "تم تفعيل الترخيص"),
-    "License removed": ("Licence supprimée", "Licență ștearsă", "लाइसेंस हटाया गया", "تمت إزالة الترخيص"),
-    "Hotkeys reset to defaults": ("Raccourcis remis par défaut", "Taste rapide resetate", "हॉटकी डिफ़ॉल्ट पर लौटीं", "تمت إعادة الاختصارات للافتراضي"),
-    "Game keys reset to defaults": ("Touches de jeu remises par défaut", "Tastele de joc resetate", "गेम कुंजियाँ डिफ़ॉल्ट पर लौटीं", "تمت إعادة مفاتيح اللعبة للافتراضي"),
-    "{app} ready": ("{app} prêt", "{app} este gata", "{app} तैयार", "{app} جاهز"),
-    "Language : {name}": ("Langue : {name}", "Limbă : {name}", "भाषा : {name}", "اللغة : {name}"),
-}
-"""
 SEDIX MACRO - macro PvP Blox Fruits (Python, interface bleu néon)
 
 Installation :
@@ -532,8 +20,15 @@ Pages (barre latérale) :
                  1-6) : les combos et builds s'adaptent à tes réglages Roblox
     Tools        Stay on top, intensité du verre dépoli (Frosted), journal
 
+Langues : English, Français, Română, हिन्दी (hindi), العربية (arabe) : menu « EN ▾ » dans la barre du haut
+(choix mémorisé ; au premier lancement, la langue du système est utilisée si elle fait partie de la liste).
+
 Licence : si assets/license_public.key existe, une clé valide est exigée (page License) ;
 sinon l'appli est libre. Les clés sont créées avec sedix_keygen.py (voir LISEZMOI-licences.md).
+
+Fenêtre / overlay : page Tools -> Window (Normal, Semi-full, Fullscreen) et Opacity ; Échap quitte le
+plein écran ; le raccourci « Toggle overlay » (F2) masque / affiche la fenêtre par-dessus le jeu,
+« Window size » (F3) change de taille. Le redimensionnement demande Pillow.
 
 Raccourcis globaux par défaut (modifiables dans la page Keybinds, même avec Roblox au premier plan) :
     F6 boucle combo · F7 combo une fois · F8 combo suivant · F9 spam M1
@@ -563,13 +58,16 @@ import time
 import tkinter as tk
 from collections import deque
 from datetime import date
+from types import SimpleNamespace
 from pathlib import Path
 from tkinter import filedialog
 
 from pynput import keyboard, mouse
 from pynput.keyboard import Key
 
+import sedix_i18n as i18n
 import sedix_license as lic
+from sedix_i18n import tr
 
 try:
     from PIL import Image, ImageEnhance, ImageFilter, ImageOps, ImageTk
@@ -675,8 +173,9 @@ BUILTIN_COMBOS = {
 UI_Q = queue.Queue()
 
 
-def log(msg):
-    UI_Q.put(("log", msg))
+def log(msg, **kw):
+    """Message du journal : texte anglais + variables, traduit dans la langue choisie."""
+    UI_Q.put(("log", tr(msg, **kw)))
 
 
 # ------------------------- IMPORT / VALIDATION -------------------------
@@ -899,10 +398,10 @@ def ahk_to_macros(text, stem):
         emit(k, "up")
 
     if len(steps) > MAX_STEPS:
-        log(f"[import] {stem}.ahk : tronqué à {MAX_STEPS} étapes")
+        log("[import] {stem}.ahk : truncated to {n} steps", stem=stem, n=MAX_STEPS)
         steps = steps[:MAX_STEPS]
     if ignored:
-        log(f"[import] {stem}.ahk : {ignored} ligne(s)/élément(s) AutoHotkey non supporté(s), ignoré(s)")
+        log("[import] {stem}.ahk : {n} unsupported AutoHotkey line(s)/element(s) ignored", stem=stem, n=ignored)
     return {stem: parse_steps(steps)}
 
 
@@ -936,7 +435,7 @@ def import_paths(paths):
         try:
             loaded = load_file(p)
         except Exception as e:
-            log(f"[import] {Path(p).name} ignoré -> {e}")
+            log("[import] {name} ignored -> {err}", name=Path(p).name, err=e)
             continue
         for name, steps in loaded.items():
             base, k = name, 2
@@ -944,7 +443,7 @@ def import_paths(paths):
                 name = f"{base} ({k})"
                 k += 1
             result[name] = steps
-        log(f"[import] {Path(p).name} : {len(loaded)} macro(s)")
+        log("[import] {name} : {n} macro(s)", name=Path(p).name, n=len(loaded))
     return result
 
 
@@ -965,7 +464,60 @@ state = {"index": 0, "loop": False, "m1": False, "running": True,
          "busy": False, "abort": False, "focused": False}
 lock = threading.Lock()
 
-SYNTH = {}                   # (kind, nom) -> heure du dernier input généré par nous
+PENDING = {}                 # (kind, nom) -> heures des évènements que NOUS venons d'envoyer (et qui vont revenir)
+LAST_INJ = {"key": None, "mouse": None}   # Windows : dernier évènement reçu était-il « injecté » (envoyé par un programme) ?
+VK_MOUSE = {"left": 0x01, "right": 0x02, "middle": 0x04, "x1": 0x05, "x2": 0x06}
+VK_KEYS = {"shift": 0x10, "ctrl": 0x11, "alt": 0x12, "enter": 0x0D, "tab": 0x09, "space": 0x20,
+           "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28}
+PHYS_HOOK = None             # pour les tests : remplace la lecture de l'état réel des touches
+
+
+def expect_echo(token, n=2):
+    """On va envoyer un appui + un relâchement : on les reconnaîtra quand ils reviendront dans l'écoute."""
+    q = PENDING.setdefault(token, deque())
+    now = time.time()
+    q.extend([now] * n)
+
+
+def echo(token, injected):
+    """Vrai si l'évènement est l'écho d'un input envoyé par nous.
+    injected=False : vrai évènement matériel (jamais un écho) ; True/None : on compare à ce qu'on a envoyé."""
+    if injected is False:
+        return False
+    q = PENDING.get(token)
+    now = time.time()
+    while q and now - q[0] > 0.5:
+        q.popleft()
+    if q:
+        q.popleft()
+        return True
+    return False
+
+
+def phys_down(token):
+    """État RÉEL de la touche / du bouton (Windows) : True / False, ou None si on ne peut pas savoir."""
+    if PHYS_HOOK is not None:
+        return PHYS_HOOK(token)
+    if os.name != "nt":
+        return None
+    kind, name = token
+    if kind == "mouse":
+        vk = VK_MOUSE.get(name)
+    elif name in VK_KEYS:
+        vk = VK_KEYS[name]
+    elif len(name) == 1:
+        vk = ord(name.upper())
+    elif name.startswith("f") and name[1:].isdigit():
+        vk = 0x70 + int(name[1:]) - 1
+    else:
+        vk = None
+    if vk is None:
+        return None
+    try:
+        import ctypes
+        return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
+    except Exception:
+        return None
 HELD = set()                 # touches/boutons actuellement enfoncés (vrais inputs)
 CAPTURE = {"active": False}
 REC = {"on": False, "t0": 0.0, "events": [], "mute": 0.0}
@@ -992,7 +544,7 @@ def require_license():
     now = time.time()
     if now - LICENSE["warned"] > 5:
         LICENSE["warned"] = now
-        log("Licence requise : entre ta clé dans la page License")
+        log("License required : enter your key in the License page")
     return False
 
 
@@ -1001,8 +553,13 @@ def check_license_text(text):
         info = lic.decode_key(text, LICENSE["public"])
         lic.validate(info, LICENSE["hwid"], date.today(), LICENSE["revoked"])
     except lic.LicenseError as e:
-        return False, str(e), None
+        return False, (getattr(e, "key", None) or str(e), dict(getattr(e, "data", {}))), None
     return True, "ok", info
+
+
+def rtext(reason):
+    """Texte d'une raison de refus (clé anglaise + variables) dans la langue choisie."""
+    return tr(reason[0], **reason[1]) if isinstance(reason, tuple) else str(reason)
 
 
 def check_stored_license():
@@ -1011,7 +568,7 @@ def check_stored_license():
     except OSError:
         key = ""
     if not key:
-        LICENSE.update(valid=False, info=None, key="", reason="aucune clé enregistrée")
+        LICENSE.update(valid=False, info=None, key="", reason=("no key saved", {}))
         return
     ok, msg, info = check_license_text(key)
     LICENSE.update(valid=ok, info=info, key=key, reason="" if ok else msg)
@@ -1041,7 +598,7 @@ def init_license():
         try:
             LICENSE["public"] = lic.parse_public(pub.read_text(encoding="utf-8"))
         except (OSError, lic.LicenseError) as e:
-            log(f"Clé publique illisible : {e}")
+            log("Public key unreadable : {err}", err=e)
     rev = find_asset("revoked.txt")
     if rev:
         try:
@@ -1052,17 +609,20 @@ def init_license():
     LICENSE["enabled"] = LICENSE["public"] is not None
     if not LICENSE["enabled"]:
         LICENSE.update(valid=True, info=None, reason="")
-        log("Système de licence désactivé (aucune clé publique dans assets/)")
+        log("License system disabled (no public key in assets/)")
         return
     check_stored_license()
-    log("Licence valide" if LICENSE["valid"] else f"Licence requise : {LICENSE['reason']}")
+    if LICENSE["valid"]:
+        log("License valid")
+    else:
+        log("License required : {reason}", reason=rtext(LICENSE["reason"]))
 
 
 DEFAULT_HOTKEYS = {"loop": "f6", "combo": "f7", "next": "f8", "m1": "f9",
-                   "reload": "f10", "record": "f11", "stop": "f12"}
+                   "reload": "f10", "record": "f11", "stop": "f12", "overlay": "f2", "window": "f3"}
 HK_ACTIONS = [("loop", "Loop combo"), ("combo", "Run combo once"), ("next", "Next combo"),
               ("m1", "Spam M1"), ("reload", "Reload combos"), ("record", "Record on / off"),
-              ("stop", "STOP everything")]
+              ("stop", "STOP everything"), ("overlay", "Toggle overlay"), ("window", "Window size")]
 HOTKEYS = dict(DEFAULT_HOTKEYS)
 GAME_KEYS = {k: k for k in "zxcvf"}                     # touche « logique » -> touche réellement pressée
 SLOT_KEYS = {str(i): str(i) for i in range(1, 7)}       # emplacement logique -> touche réellement pressée
@@ -1089,7 +649,7 @@ def set_hotkey(action, name):
     for other, k in HOTKEYS.items():
         if other != action and k == name:
             HOTKEYS[other] = old
-            log(f"{name.upper()} était déjà pris : les deux raccourcis sont échangés")
+            log("{key} was already used : the two hotkeys are swapped", key=name.upper())
     HOTKEYS[action] = name
     rebuild_hotkeys()
     return True
@@ -1117,18 +677,17 @@ def rebuild_combos():
 
     combo_names[:] = list(COMBOS.keys())
     state["index"] = combo_names.index(current) if current in COMBOS else 0
-    log(f"{len(combo_names)} combo(s) disponible(s)")
+    log("{n} combo(s) available", n=len(combo_names))
 
 
 # --------------------------- MOTEUR COMBOS -----------------------------
 
 def press_key(k, duration=0.08):
     key = resolve_key(k)
-    SYNTH[("key", k)] = time.time()
+    expect_echo(("key", k))
     kb.press(key)
     time.sleep(duration)
     kb.release(key)
-    SYNTH[("key", k)] = time.time()
 
 
 def run_step(step):
@@ -1140,11 +699,10 @@ def run_step(step):
         press_key(GAME_KEYS.get(step[1], step[1]), step[2])
         time.sleep(STEP_DELAY)
     elif kind == "click":
-        SYNTH[("mouse", "left")] = time.time()
+        expect_echo(("mouse", "left"))
         ms.press(mouse.Button.left)
         time.sleep(step[1])
         ms.release(mouse.Button.left)
-        SYNTH[("mouse", "left")] = time.time()
         time.sleep(STEP_DELAY)
     elif kind == "wait":
         time.sleep(step[1])
@@ -1184,7 +742,7 @@ def loop_worker():
 def m1_worker():
     while state["running"]:
         if state["m1"]:
-            SYNTH[("mouse", "left")] = time.time()
+            expect_echo(("mouse", "left"))
             ms.click(mouse.Button.left)
             time.sleep(M1_INTERVAL)
         else:
@@ -1209,15 +767,19 @@ def valid_token(kind, name):
     return False
 
 
+def onoff(v):
+    return tr("ON") if v else tr("OFF")
+
+
 def label_of(d):
     name = d["key"]
     if d["kind"] == "mouse":
-        return MOUSE_LABEL.get(name, name)
+        return tr(MOUSE_LABEL.get(name, name))
     return name.upper() if len(name) == 1 else name.capitalize()
 
 
 def describe(d):
-    return ("Mouse · " if d["kind"] == "mouse" else "Keyboard · ") + label_of(d)
+    return (tr("Mouse") if d["kind"] == "mouse" else tr("Keyboard")) + " · " + label_of(d)
 
 
 def macro_summary(m):
@@ -1267,12 +829,13 @@ MACROS = []
 JITTER = {"name": "Mouse Jitter", "trigger": {"kind": "mouse", "key": "x2"},
           "mode": "hold", "min_hold": 0, "armed": False, "amp": 6, "interval": 20,
           "_jitter": True}
-SETTINGS = {"topmost": False, "frosted": 62, "start_delay": 0}   # start_delay : secondes, 0 = immédiat
+SETTINGS = {"topmost": False, "frosted": 62, "start_delay": 0,      # start_delay : secondes, 0 = immédiat
+            "window": "normal", "opacity": 100, "lang": "en"}             # window : normal | semi | full
 
 
 def output_tap(out, hold):
     kind, name = out["kind"], out["key"]
-    SYNTH[(kind, name)] = time.time()
+    expect_echo((kind, name))
     if kind == "mouse":
         btn = getattr(mouse.Button, name, None)
         if btn is None:
@@ -1285,60 +848,92 @@ def output_tap(out, hold):
         kb.press(key)
         time.sleep(hold)
         kb.release(key)
-    SYNTH[(kind, name)] = time.time()
 
 
 class Runner:
-    """Répète la sortie d'une macro (ou le tremblement de souris) dans un thread."""
+    """Répète la sortie d'une macro (ou le tremblement de souris) dans un thread.
+
+    - une « génération » invalide immédiatement l'ancien thread : arrêt puis redémarrage rapides = un seul thread ;
+    - en mode Hold, un garde-fou compare l'état RÉEL du déclencheur (Windows) et s'arrête s'il est relâché
+      même si l'évènement de relâchement n'a jamais été reçu."""
 
     def __init__(self, m):
         self.m = m
         self.active = False
+        self.gen = 0
+        self.by_trigger = False
         self._lock = threading.Lock()
 
-    def start(self):
+    def start(self, by_trigger=False):
         if not require_license():
             return
         with self._lock:
             if self.active:
                 return
             self.active = True
-        threading.Thread(target=self._loop, daemon=True).start()
+            self.gen += 1
+            gen = self.gen
+            self.by_trigger = by_trigger
+        threading.Thread(target=self._loop, args=(gen,), daemon=True).start()
         UI_Q.put(("refresh", None))
 
     def stop(self):
-        if self.active:
+        with self._lock:
+            was = self.active
             self.active = False
+            self.gen += 1
+        if was:
             UI_Q.put(("refresh", None))
 
     def toggle(self):
-        self.stop() if self.active else self.start()
-
-    def _alive(self):
-        return self.active and state["running"]
-
-    def _loop(self):
-        if self.m.get("_jitter"):
-            self._jitter_loop()
+        if self.active:
+            self.stop()
         else:
-            self._spam_loop()
+            self.start()
+        return self.active
 
-    def _spam_loop(self):
+    def _alive(self, gen):
+        return self.active and self.gen == gen and state["running"]
+
+    def _held_ok(self):
+        """Faux seulement si on SAIT que le déclencheur n'est plus enfoncé (mode Hold, lancé par le déclencheur)."""
         m = self.m
-        nxt = time.perf_counter()
-        while self._alive():
+        if not self.by_trigger or m.get("mode") != "hold":
+            return True
+        trig = (m["trigger"]["kind"], m["trigger"]["key"])
+        if not m.get("_jitter") and trig == (m["output"]["kind"], m["output"]["key"]):
+            return True                      # même touche en entrée et en sortie : l'état réel est brouillé par nos clics
+        return phys_down(trig) is not False
+
+    def _loop(self, gen):
+        if self.m.get("_jitter"):
+            self._jitter_loop(gen)
+        else:
+            self._spam_loop(gen)
+
+    def _spam_loop(self, gen):
+        m = self.m
+        nxt = last_check = time.perf_counter()
+        while self._alive(gen):
             interval = 1.0 / max(1, m["pps"])
-            output_tap(m["output"], min(0.01, interval * 0.4))
+            output_tap(m["output"], min(0.03, interval * 0.5))
             nxt += interval
-            delay = nxt - time.perf_counter()
+            now = time.perf_counter()
+            if now - last_check > 0.15:
+                last_check = now
+                if not self._held_ok():
+                    self.stop()
+                    return
+            delay = nxt - now
             if delay > 0:
                 time.sleep(delay)
             else:
                 nxt = time.perf_counter()
 
-    def _jitter_loop(self):
+    def _jitter_loop(self, gen):
         m = self.m
-        while self._alive():
+        last_check = time.perf_counter()
+        while self._alive(gen):
             amp = int(m["amp"])
             dx, dy = random.randint(-amp, amp), random.randint(-amp, amp)
             half = max(0.002, m["interval"] / 2000.0)
@@ -1346,6 +941,12 @@ class Runner:
             time.sleep(half)
             ms.move(-dx, -dy)
             time.sleep(half)
+            now = time.perf_counter()
+            if now - last_check > 0.15:
+                last_check = now
+                if not self._held_ok():
+                    self.stop()
+                    return
 
 
 def runner_of(m):
@@ -1369,18 +970,27 @@ def stop_all_runners():
         stop_runner(m)
 
 
-def macro_trigger(m, pressed, token):
-    r = runner_of(m)
+def _fire(m, r):
+    """Le déclencheur est « validé » (appui assez long) : Toggle bascule, Hold démarre."""
     if m["mode"] == "toggle":
-        if pressed:
-            r.toggle()
-        return
+        log("{name} : {state}", name=m["name"], state=onoff(r.toggle()))
+    else:
+        r.start(by_trigger=True)
+
+
+def macro_trigger(m, pressed, token):
+    """Hold : actif tant que le déclencheur est tenu. Toggle : un appui démarre, le suivant arrête.
+    Dans les deux modes, « Min hold » = durée minimale d'appui avant que la macro réagisse (0 = simple appui)."""
+    r = runner_of(m)
     if pressed:
-        delay = m.get("min_hold", 0)
+        old = m.pop("_timer", None)
+        if old:
+            old.cancel()
+        delay = m.get("min_hold", 0) / 1000.0
         if delay <= 0:
-            r.start()
+            _fire(m, r)
         else:
-            t = threading.Timer(delay / 1000.0, lambda: r.start() if token in HELD else None)
+            t = threading.Timer(delay, lambda: _fire(m, r) if token in HELD else None)
             t.daemon = True
             m["_timer"] = t
             t.start()
@@ -1388,17 +998,20 @@ def macro_trigger(m, pressed, token):
         t = m.pop("_timer", None)
         if t:
             t.cancel()
-        r.stop()
+        if m["mode"] != "toggle":              # Toggle : le relâchement ne fait rien
+            r.stop()
 
 
-def handle_input(kind, name, pressed):
-    now = time.time()
+def handle_input(kind, name, pressed, injected=None):
     token = (kind, name)
-    if now - SYNTH.get(token, 0) < 0.06:      # écho de nos propres inputs
+    if echo(token, injected):                  # écho d'un input envoyé par nous : on ignore
         return
     if pressed:
         if token in HELD:                      # répétition automatique du clavier
-            return
+            if phys_down(token) is False:      # ...sauf si un relâchement a été manqué (état périmé)
+                HELD.discard(token)
+            else:
+                return
         HELD.add(token)
     else:
         HELD.discard(token)
@@ -1412,7 +1025,7 @@ def handle_input(kind, name, pressed):
         if time.perf_counter() >= REC["mute"]:          # ignore le clic sur le bouton qui a lancé l'enregistrement
             REC["events"].append((time.perf_counter() - REC["t0"], kind, name, pressed))
         return
-    if state["focused"]:                       # on ne déclenche rien en tapant dans Sedix
+    if pressed and state["focused"]:           # on ne déclenche rien en tapant dans Sedix (mais un relâchement arrête toujours)
         return
     for m in MACROS + [JITTER]:
         if m["armed"] and m["trigger"]["kind"] == kind and m["trigger"]["key"] == name:
@@ -1476,10 +1089,10 @@ def save_config(announce=False):
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, CONFIG_PATH)                  # écriture atomique : jamais de fichier à moitié écrit
         if announce:
-            log(f"Configuration enregistrée : {CONFIG_PATH}")
+            log("Configuration saved : {path}", path=CONFIG_PATH)
         return True
     except OSError as e:
-        log(f"Sauvegarde impossible ({CONFIG_PATH}) : {e}")
+        log("Cannot save ({path}) : {err}", path=CONFIG_PATH, err=e)
         return False
 
 
@@ -1498,16 +1111,16 @@ def load_config():
             backup = path.with_name(path.name + ".bak")
             try:
                 shutil.copy2(path, backup)
-                log(f"Configuration illisible ({e}) : copie de sécurité {backup.name}")
+                log("Configuration unreadable ({err}) : backup copy {name}", err=e, name=backup.name)
             except OSError:
-                log(f"Configuration illisible ({e})")
+                log("Configuration unreadable ({err})", err=e)
 
     raw = data.get("macros", [])
     for i, d in enumerate(raw if isinstance(raw, list) else [], 1):
         try:
             MACROS.append(sanitize_macro(d, i))
         except ValueError as e:
-            log(f"Macro {i} ignorée : {e}")
+            log("Macro {i} ignored : {err}", i=i, err=e)
     if not MACROS:
         m1, m2 = new_macro(1), new_macro(2)
         m2["trigger"]["key"] = "x2"
@@ -1531,14 +1144,29 @@ def load_config():
         SETTINGS["topmost"] = bool(s.get("topmost", False))
         SETTINGS["frosted"] = int(clamp(s.get("frosted", 62), 20, 100, 62))
         SETTINGS["start_delay"] = int(clamp(s.get("start_delay", 0), 0, 10, 0))
+        SETTINGS["window"] = s.get("window") if s.get("window") in ("normal", "semi", "full") else "normal"
+        SETTINGS["opacity"] = int(clamp(s.get("opacity", 100), 30, 100, 100))
+    lang = s.get("lang") if isinstance(s, dict) else None
+    SETTINGS["lang"] = lang if lang in i18n.CODES else i18n.detect_language()
+    i18n.set_language(SETTINGS["lang"])
 
     keys = data.get("keys")
     if isinstance(keys, dict):
         hk = keys.get("hotkeys") if isinstance(keys.get("hotkeys"), dict) else {}
-        cand = {a: (str(hk.get(a, "")).lower() if valid_token("key", str(hk.get(a, "")).lower())
-                    else d) for a, d in DEFAULT_HOTKEYS.items()}
+        cand, missing = {}, []
+        for a in DEFAULT_HOTKEYS:
+            v = str(hk.get(a, "")).lower()
+            if valid_token("key", v):
+                cand[a] = v
+            else:
+                missing.append(a)
         if len(set(cand.values())) != len(cand):        # doublon : on revient aux valeurs par défaut
-            cand = dict(DEFAULT_HOTKEYS)
+            cand, missing = {}, list(DEFAULT_HOTKEYS)
+        for a in missing:                               # nouvelle action : sa touche par défaut, ou une touche libre
+            d = DEFAULT_HOTKEYS[a]
+            if d in cand.values():
+                d = next(f"f{i}" for i in range(1, 21) if f"f{i}" not in cand.values())
+            cand[a] = d
         HOTKEYS.clear()
         HOTKEYS.update(cand)
         rebuild_hotkeys()
@@ -1556,11 +1184,11 @@ def load_config():
         UI_STATE["combo"] = ui["combo"] if isinstance(ui.get("combo"), str) else None
 
     if source is None:
-        log(f"Aucune configuration trouvée : valeurs par défaut ({CONFIG_PATH})")
+        log("No configuration found : default values ({path})", path=CONFIG_PATH)
     elif source == LEGACY_CONFIG and source != CONFIG_PATH:
-        log(f"Ancienne configuration reprise depuis {source}")
+        log("Old configuration imported from {path}", path=source)
     else:
-        log(f"Configuration chargée : {len(MACROS)} macro(s) · {source}")
+        log("Configuration loaded : {n} macro(s) · {path}", n=len(MACROS), path=source)
 
 
 def shorten(text, n=92):
@@ -1577,7 +1205,7 @@ def open_folder(path):
         else:
             subprocess.Popen(["xdg-open", str(path)])
     except Exception as e:
-        log(f"Impossible d'ouvrir le dossier : {e}")
+        log("Cannot open the folder : {err}", err=e)
 
 
 # ------------------------------ HOTKEYS --------------------------------
@@ -1586,7 +1214,7 @@ def stop_all():
     state.update(loop=False, m1=False, abort=True)
     stop_all_runners()
     UI_Q.put(("refresh", None))
-    log("STOP : boucle, spam M1 et macros arrêtés")
+    log("STOP : loop, M1 spam and macros stopped")
 
 
 def toggle_loop():
@@ -1594,7 +1222,7 @@ def toggle_loop():
         return
     state["loop"] = not state["loop"]
     UI_Q.put(("refresh", None))
-    log(f"Boucle : {'ON' if state['loop'] else 'OFF'}")
+    log("Loop : {state}", state=onoff(state["loop"]))
 
 
 def toggle_m1():
@@ -1602,14 +1230,14 @@ def toggle_m1():
         return
     state["m1"] = not state["m1"]
     UI_Q.put(("refresh", None))
-    log(f"Spam M1 : {'ON' if state['m1'] else 'OFF'}")
+    log("M1 spam : {state}", state=onoff(state["m1"]))
 
 
 def next_combo():
     if combo_names:
         state["index"] = (state["index"] + 1) % len(combo_names)
         UI_Q.put(("refresh", None))
-        log(f"Combo actif : {combo_names[state['index']]}")
+        log("Active combo : {name}", name=combo_names[state["index"]])
 
 
 def run_hotkey(action):
@@ -1625,12 +1253,29 @@ def run_hotkey(action):
         UI_Q.put(("reload", None))
     elif action == "record":
         UI_Q.put(("rec_toggle", None))
+    elif action == "overlay":
+        UI_Q.put(("overlay", None))
+    elif action == "window":
+        UI_Q.put(("window", None))
     elif action == "stop":
         stop_all()
 
 
+def win_key_filter(msg, data):
+    LAST_INJ["key"] = bool(data.flags & 0x10)        # LLKHF_INJECTED
+    return True
+
+
+def win_mouse_filter(msg, data):
+    LAST_INJ["mouse"] = bool(data.flags & 0x01)      # LLMHF_INJECTED
+    return True
+
+
 def on_press(key):
     name = key_to_name(key)
+    inj = LAST_INJ["key"]
+    if name and echo(("key", name), inj):
+        return
     if CAPTURE["active"]:                      # en capture, toute touche est à capturer (même un raccourci)
         if key == Key.esc:
             CAPTURE["active"] = False
@@ -1638,7 +1283,7 @@ def on_press(key):
         elif name:
             handle_input("key", name, True)
         else:
-            log("Touche non supportée (lettres, chiffres, F1-F20, flèches, espace, shift, ctrl, alt...)")
+            log("Unsupported key (letters, digits, F1-F20, arrows, space, shift, ctrl, alt...)")
         return
     if name is None:
         return
@@ -1708,10 +1353,94 @@ def mix(c1, c2, t):
     return "#%02x%02x%02x" % tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
-class Background:
-    """Fond flouté (Pillow) + panneaux « verre » ; repli sur un PNG pré-flouté."""
+class ScaledCanvas:
+    """Canvas qui dessine l'interface logique (920x660) à l'échelle k, avec décalage (ox, oy).
 
-    def __init__(self):
+    Tout le code de l'interface garde ses coordonnées d'origine : les positions, polices, épaisseurs
+    et événements souris sont convertis ici. Une coordonnée négative = élément « rangé » hors écran."""
+
+    def __init__(self, master, width, height, k=1.0, ox=0.0, oy=0.0, **kw):
+        self.raw = tk.Canvas(master, width=width, height=height, **kw)
+        self.k, self.ox, self.oy = k, ox, oy
+
+    def _v(self, i, v):
+        if v < 0:
+            return -5000.0
+        return (self.ox if i % 2 == 0 else self.oy) + v * self.k
+
+    def _pts(self, vals):
+        return [self._v(i, v) for i, v in enumerate(vals)]
+
+    def font(self, f):
+        if isinstance(f, tuple) and len(f) >= 2 and isinstance(f[1], int):
+            return (i18n.map_font(f[0]), max(6, int(round(f[1] * self.k)))) + tuple(f[2:])
+        return f
+
+    def _kw(self, kw):
+        kw = dict(kw)
+        if "font" in kw:
+            kw["font"] = self.font(kw["font"])
+        if isinstance(kw.get("text"), str):
+            kw["text"] = i18n.display(kw["text"])             # arabe : lettres liées + ordre visuel
+        for name in ("width", "height"):
+            if name in kw:
+                kw[name] = max(1, int(round(kw[name] * self.k)))
+        return kw
+
+    def create_text(self, x, y, **kw):
+        return self.raw.create_text(self._v(0, x), self._v(1, y), **self._kw(kw))
+
+    def create_rectangle(self, *c, **kw):
+        return self.raw.create_rectangle(*self._pts(c), **self._kw(kw))
+
+    def create_line(self, *c, **kw):
+        return self.raw.create_line(*self._pts(c), **self._kw(kw))
+
+    def create_oval(self, *c, **kw):
+        return self.raw.create_oval(*self._pts(c), **self._kw(kw))
+
+    def create_image(self, x, y, **kw):
+        return self.raw.create_image(self._v(0, x), self._v(1, y), **kw)
+
+    def create_window(self, x, y, **kw):
+        return self.raw.create_window(self._v(0, x), self._v(1, y), **self._kw(kw))
+
+    def coords(self, item, *c):
+        return self.raw.coords(item, *self._pts(c)) if c else self.raw.coords(item)
+
+    def move(self, tag, dx, dy):
+        self.raw.move(tag, dx * self.k, dy * self.k)
+
+    def itemconfig(self, item, **kw):
+        self.raw.itemconfig(item, **self._kw(kw))
+
+    itemconfigure = itemconfig
+
+    def bind(self, seq, fn):
+        def handler(e):
+            ev = SimpleNamespace(x=(e.x - self.ox) / self.k, y=(e.y - self.oy) / self.k,
+                                 delta=getattr(e, "delta", 0))
+            return fn(ev)
+        self.raw.bind(seq, handler)
+
+    def configure(self, **kw):
+        self.raw.configure(**kw)
+
+    def focus_set(self):
+        self.raw.focus_set()
+
+    def pack(self, **kw):
+        self.raw.pack(**kw)
+
+    def destroy(self):
+        self.raw.destroy()
+
+
+class Background:
+    """Fond flouté (Pillow) + panneaux « verre » à l'échelle de la fenêtre ; repli sur un PNG pré-flouté."""
+
+    def __init__(self, k=1.0, ox=0.0, oy=0.0, cw=W, ch=H):
+        self.k, self.ox, self.oy = k, ox, oy
         self.pil = None
         self.photo = None
         if HAS_PIL:
@@ -1721,27 +1450,29 @@ class Background:
                     continue
                 try:
                     img = Image.open(p).convert("RGB")
-                    img = ImageOps.fit(img, (W, H), centering=(0.62, 0.25))
+                    img = ImageOps.fit(img, (int(cw), int(ch)), centering=(0.62, 0.25))
                     if BLUR_RADIUS > 0:
-                        img = img.filter(ImageFilter.GaussianBlur(BLUR_RADIUS))
+                        img = img.filter(ImageFilter.GaussianBlur(BLUR_RADIUS * k))
                     img = ImageEnhance.Brightness(img).enhance(BG_BRIGHTNESS)
                     self.pil = img
                     self.photo = ImageTk.PhotoImage(img)
                     break
                 except Exception as e:
-                    log(f"Fond ignoré ({name}) : {e}")
-        if self.photo is None:
+                    log("Background ignored ({name}) : {err}", name=name, err=e)
+        if self.photo is None and k == 1.0 and (cw, ch) == (W, H):
             fallback = find_asset("background_blur.png")
             if fallback:
                 try:
                     self.photo = tk.PhotoImage(file=str(fallback))
                 except tk.TclError as e:
-                    log(f"Fond de secours illisible : {e}")
+                    log("Fallback background unreadable : {err}", err=e)
 
     def glass(self, box, alpha, tint=(4, 10, 28)):
         if self.pil is None:
             return None
-        crop = self.pil.crop(box).filter(ImageFilter.GaussianBlur(3))
+        x0, y0, x1, y1 = (int(round(self.ox + box[0] * self.k)), int(round(self.oy + box[1] * self.k)),
+                          int(round(self.ox + box[2] * self.k)), int(round(self.oy + box[3] * self.k)))
+        crop = self.pil.crop((x0, y0, x1, y1)).filter(ImageFilter.GaussianBlur(3 * self.k))
         return ImageTk.PhotoImage(Image.blend(crop, Image.new("RGB", crop.size, tint), alpha))
 
 
@@ -1793,8 +1524,9 @@ class NeonButton:
     """Bouton dessiné sur le canvas : survol, appui (flash) et état actif animés."""
 
     def __init__(self, app, box, text, cmd, tag, page="*", left=False,
-                 on_fill=NEON, on_text=BG):
+                 on_fill=NEON, on_text=BG, font=FONT_B):
         self.app, self.cv, self.box, self.cmd, self.page = app, app.cv, box, cmd, page
+        text = tr(text)
         self.on_fill, self.on_text = on_fill, on_text
         x0, y0, x1, y1 = box
         self.rect = self.cv.create_rectangle(x0, y0, x1, y1, fill=PANEL, outline=NEON_DIM,
@@ -1804,15 +1536,17 @@ class NeonButton:
             self.accent = self.cv.create_rectangle(x0, y0, x0 + 3, y1, fill=PANEL, outline="",
                                                    tags=(tag,))
             self.label = self.cv.create_text(x0 + 16, (y0 + y1) // 2, text=text, anchor="w",
-                                             fill=NEON, font=FONT_B, tags=(tag,))
+                                             fill=NEON, font=font, tags=(tag,))
         else:
             self.label = self.cv.create_text((x0 + x1) // 2, (y0 + y1) // 2, text=text,
-                                             fill=NEON, font=FONT_B, tags=(tag,))
+                                             fill=NEON, font=font, tags=(tag,))
         self.hover = self.on = self.flash = 0.0
         self.hovering = self.active = False
         app.buttons.append(self)
 
     def visible(self):
+        if self.page == "langmenu":
+            return self.app.lang_open
         return self.page == "*" or self.page == self.app.page
 
     def contains(self, x, y):
@@ -1820,7 +1554,7 @@ class NeonButton:
         return self.visible() and x0 <= x <= x1 and y0 <= y <= y1
 
     def set_text(self, text):
-        self.cv.itemconfig(self.label, text=text)
+        self.cv.itemconfig(self.label, text=tr(text))
 
     def tick(self):
         if not self.visible():
@@ -1937,8 +1671,8 @@ class KeyPicker:
         d = self.target_fn()
         if not d:
             return
-        self.kind_btn.set_text(("Mouse" if d["kind"] == "mouse" else "Keyboard") + " ▾")
-        self.cv.itemconfig(self.val, text="press a key…" if self.capturing else label_of(d))
+        self.kind_btn.set_text(tr("Mouse" if d["kind"] == "mouse" else "Keyboard") + " ▾")
+        self.cv.itemconfig(self.val, text=tr("press a key…") if self.capturing else label_of(d))
 
 
 class BindPicker:
@@ -1956,7 +1690,7 @@ class BindPicker:
     def apply(self, token):
         kind, name = token
         if kind != "key":
-            log("Clavier uniquement pour cette touche")
+            log("Keyboard only for this key")
         else:
             self.set_(name)
         self.app.changed()
@@ -2169,6 +1903,10 @@ class SedixApp:
         self.buttons, self.sliders, self.panels = [], [], []
         self.nav = {}
         self.binders = []
+        self.entries = []
+        self.hidden = False
+        self.lang_open = False
+        self.menu_buttons = []
         self.drag = None
         self.capture_picker = None
         self.query = ""
@@ -2181,16 +1919,59 @@ class SedixApp:
         self._page_tags = {}
 
         root.title(APP_NAME)
-        root.geometry(f"{W}x{H}")
         root.resizable(False, False)
         root.configure(bg=BG)
         root.attributes("-topmost", SETTINGS["topmost"])
+        self.apply_window()
+        self.build_all()
 
-        self.cv = tk.Canvas(root, width=W, height=H, bg=BG, highlightthickness=0, bd=0)
+        root.bind("<Control-s>", lambda e: save_config(True))
+        root.bind("<Escape>", self.on_escape)
+        root.bind("<FocusIn>", lambda e: state.update(focused=True))
+        root.bind("<FocusOut>", lambda e: state.update(focused=False))
+        root.protocol("WM_DELETE_WINDOW", self.close)
+
+        self.refresh()
+        self.intro()
+        self.tick()
+        self.poll()
+
+    # ------------------------- fenêtre : normal / semi plein écran / plein écran -------------------------
+    def layout(self):
+        """Renvoie (k, ox, oy, largeur, hauteur, mode) : échelle de l'interface et taille du canvas."""
+        mode = SETTINGS["window"] if HAS_PIL else "normal"      # le redimensionnement demande Pillow
+        if mode == "normal":
+            return 1.0, 0.0, 0.0, W, H, "normal"
+        self.sw, self.sh = int(self.root.winfo_screenwidth()), int(self.root.winfo_screenheight())
+        if mode == "semi":
+            k = max(1.0, round(min(self.sw * 0.85 / W, self.sh * 0.85 / H), 2))
+            return k, 0.0, 0.0, int(W * k), int(H * k), "semi"
+        k = min(self.sw / W, self.sh / H)
+        return k, (self.sw - W * k) / 2, (self.sh - H * k) / 2, self.sw, self.sh, "full"
+
+    def apply_window(self):
+        r = self.root
+        self.k, self.ox, self.oy, self.cw, self.ch, mode = self.layout()
+        try:
+            r.attributes("-fullscreen", mode == "full")
+        except tk.TclError:
+            pass
+        if mode == "normal":
+            r.geometry(f"{W}x{H}")
+        elif mode == "semi":
+            r.geometry(f"{self.cw}x{self.ch}+{(self.sw - self.cw) // 2}+{max(0, (self.sh - self.ch) // 3)}")
+        try:
+            r.attributes("-alpha", SETTINGS["opacity"] / 100.0)
+        except tk.TclError:
+            pass
+
+    def build_all(self):
+        self.cv = ScaledCanvas(self.root, self.cw, self.ch, self.k, self.ox, self.oy,
+                               bg=BG, highlightthickness=0, bd=0)
         self.cv.pack()
-        self.bg = Background()
+        self.bg = Background(self.k, self.ox, self.oy, self.cw, self.ch)
         if self.bg.photo:
-            self.cv.create_image(0, 0, image=self.bg.photo, anchor="nw")
+            self.cv.raw.create_image(0, 0, image=self.bg.photo, anchor="nw")
 
         self.build_sidebar()
         self.build_topbar()
@@ -2202,6 +1983,7 @@ class SedixApp:
         self.build_tools()
         self.build_license()
         self.toast = self.cv.create_text(558, 651, text="", fill=TEXT_DIM, font=FONT_XS)
+        self.build_langmenu()
         for p in PAGES:
             if p != self.page:
                 self.cv.itemconfigure(f"pg_{p}", state="hidden")
@@ -2215,15 +1997,104 @@ class SedixApp:
         c.bind("<MouseWheel>", lambda e: self.on_wheel(-1 if e.delta > 0 else 1))
         c.bind("<Button-4>", lambda e: self.on_wheel(-1))
         c.bind("<Button-5>", lambda e: self.on_wheel(1))
-        root.bind("<Control-s>", lambda e: save_config(True))
-        root.bind("<FocusIn>", lambda e: state.update(focused=True))
-        root.bind("<FocusOut>", lambda e: state.update(focused=False))
-        root.protocol("WM_DELETE_WINDOW", self.close)
 
+    def build_langmenu(self):
+        """Menu déroulant des langues (dessiné au-dessus de tout, caché tant qu'il n'est pas ouvert)."""
+        tag = "langmenu"
+        n = len(i18n.LANGS)
+        x0, y0, x1, y1 = 436, 58, 604, 58 + n * 30 + 8
+        self.cv.create_rectangle(x0, y0, x1, y1, fill=PANEL, outline=NEON, tags=(tag,))
+        self.menu_buttons = []
+        for i, (code, name) in enumerate(i18n.LANGS):
+            y = y0 + 4 + i * 30
+            b = NeonButton(self, (x0 + 4, y, x1 - 4, y + 26),
+                           f"{code.upper()}   {i18n.native_label(name, code)}",
+                           lambda c=code: self.select_language(c), tag, "langmenu", left=True,
+                           on_fill="#0b3a5e", on_text="#ffffff",
+                           font=(i18n.FONT_FOR[code], 10, "bold") if code in i18n.FONT_FOR else FONT_B)
+            b.code = code
+            self.menu_buttons.append(b)
+        self.lang_open = False
+        self.cv.itemconfigure(tag, state="hidden")
+
+    def toggle_lang_menu(self):
+        self.lang_open = not self.lang_open
+        self.cv.itemconfigure("langmenu", state="normal" if self.lang_open else "hidden")
+
+    def close_lang_menu(self):
+        if self.lang_open:
+            self.toggle_lang_menu()
+
+    def select_language(self, code):
+        self.close_lang_menu()
+        if code == SETTINGS["lang"] or code not in i18n.CODES:
+            return
+        SETTINGS["lang"] = code
+        i18n.set_language(code)
+        log("Language : {name}", name=dict(i18n.LANGS)[code])
+        self.root.after(20, self._after_window_change)       # reconstruit l'interface dans la nouvelle langue
+
+    def on_escape(self, _e=None):
+        if self.lang_open:
+            self.close_lang_menu()
+        elif SETTINGS["window"] == "full":
+            self.set_window_mode("normal")
+
+    def rebuild(self):
+        """Reconstruit toute l'interface (changement de taille de fenêtre) en gardant l'état."""
+        for e in self.entries:
+            e.destroy()
+        self.entries = []
+        self.cv.destroy()
+        self.buttons, self.sliders, self.panels = [], [], []
+        self.nav, self.binders = {}, []
+        self.gen, self.off = {}, {}
+        self.drag = None
+        self.capture_picker = None
+        CAPTURE["active"] = False
+        self.apply_window()
+        self.build_all()
+        self.journal.set(self.log_buf)
+        self.search.insert(0, self.query)
+        self.slide_until = 0.0
         self.refresh()
-        self.intro()
-        self.tick()
-        self.poll()
+
+    def set_window_mode(self, mode):
+        if mode == SETTINGS["window"]:
+            return
+        if mode != "normal" and not HAS_PIL:
+            log("Pillow is required to enlarge the window : pip install pillow")
+            return
+        SETTINGS["window"] = mode
+        log({"normal": "Window : normal size", "semi": "Window : semi fullscreen",
+             "full": "Window : fullscreen (Esc to go back)"}[mode])
+        self.root.after(20, self._after_window_change)       # on laisse finir le clic avant de reconstruire
+
+    def _after_window_change(self):
+        self.rebuild()
+        self.changed()
+
+    def cycle_window(self):
+        order = ("normal", "semi", "full")
+        self.set_window_mode(order[(order.index(SETTINGS["window"]) + 1) % 3])
+
+    def set_opacity(self, v):
+        SETTINGS["opacity"] = int(v)
+        try:
+            self.root.attributes("-alpha", SETTINGS["opacity"] / 100.0)
+        except tk.TclError:
+            pass
+        self.cv.itemconfig(self.opacity_txt, text=f"{int(v)} %")
+
+    def toggle_overlay(self):
+        """Affiche / masque la fenêtre (raccourci global) pour s'en servir comme overlay par-dessus le jeu."""
+        if self.hidden:
+            self.root.deiconify()
+            self.root.lift()
+            self.hidden = False
+        else:
+            self.root.withdraw()
+            self.hidden = True
 
     # --------------------------- helpers de dessin ---------------------------
     def alpha(self):
@@ -2238,7 +2109,7 @@ class SedixApp:
         return tag[3:] if tag.startswith("pg_") else "*"
 
     def T(self, x, y, text, tag, fill=TEXT, font=FONT_S, anchor="w"):
-        return self.cv.create_text(x, y, text=text, fill=fill, font=font, anchor=anchor,
+        return self.cv.create_text(x, y, text=tr(text), fill=fill, font=font, anchor=anchor,
                                    tags=(tag,))
 
     def card(self, box, title, sub, tag):
@@ -2252,8 +2123,9 @@ class SedixApp:
         x, y, w, h = geom
         e = tk.Entry(self.root, bg=FIELD, fg=TEXT, insertbackground=NEON, relief="flat", bd=0,
                      highlightthickness=1, highlightbackground=NEON_DIM, highlightcolor=NEON,
-                     font=FONT, selectbackground=NEON_DIM)
+                     font=self.cv.font(FONT), selectbackground=NEON_DIM)
         self.cv.create_window(x, y, window=e, anchor="nw", width=w, height=h, tags=(tag,))
+        self.entries.append(e)
         return e
 
     def panel(self, box, tag, phase):
@@ -2281,6 +2153,7 @@ class SedixApp:
         self.armed_txt = self.T(567, 38, "● 0 ARMED", tag, NEON, FONT_B, "center")
         self.b_top = NeonButton(self, (624, 24, 764, 52), "Stay on Top: OFF", self.toggle_top, tag)
         self.b_frost = NeonButton(self, (772, 24, 896, 52), "Frosted: 62%", self.cycle_frost, tag)
+        self.b_lang = NeonButton(self, (436, 24, 512, 52), "EN ▾", self.toggle_lang_menu, tag)
 
     def build_macros(self):
         tag, pg = "pg_macros", "macros"
@@ -2404,7 +2277,7 @@ class SedixApp:
         self.T(228, 94, "HOTKEYS", tag, NEON2, FONT_SEC)
         self.T(228, 112, "global shortcuts : work while Roblox is focused", tag, TEXT_DIM, FONT_XS)
         for i, (action, label) in enumerate(HK_ACTIONS):
-            y = 138 + i * 52
+            y = 138 + i * 42
             self.T(232, y + 14, label, tag, TEXT, FONT)
             BindPicker(self, 380, y, tag, pg, lambda a=action: HOTKEYS[a],
                        lambda n, a=action: set_hotkey(a, n))
@@ -2416,8 +2289,8 @@ class SedixApp:
         self.T(584, 94, "GAME KEYS", tag, NEON2, FONT_SEC)
         self.T(584, 112, "your Roblox keybinds : combos and builds", tag, TEXT_DIM, FONT_XS)
         self.T(584, 126, "use Z X C V F and slots 1-6 and adapt to them", tag, TEXT_DIM, FONT_XS)
-        rows = [(f"Move {k.upper()}", GAME_KEYS, k) for k in "zxcvf"] + \
-               [(f"Slot {n}", SLOT_KEYS, n) for n in sorted(SLOT_KEYS)]
+        rows = [(tr("Move {k}", k=k.upper()), GAME_KEYS, k) for k in "zxcvf"] + \
+               [(tr("Slot {n}", n=n), SLOT_KEYS, n) for n in sorted(SLOT_KEYS)]
         for i, (label, table, logical) in enumerate(rows):
             y = 150 + i * 38
             self.T(584, y + 14, label, tag, TEXT, FONT)
@@ -2456,8 +2329,8 @@ class SedixApp:
 
     def build_tools(self):
         tag, pg = "pg_tools", "tools"
-        self.panel((212, 76, 904, 272), tag, 0.5)
-        self.panel((212, 284, 904, 644), tag, 1.7)
+        self.panel((212, 76, 904, 340), tag, 0.5)
+        self.panel((212, 352, 904, 644), tag, 1.7)
         self.T(228, 94, "SETTINGS", tag, NEON2, FONT_SEC)
         self.b_top2 = NeonButton(self, (228, 112, 448, 148), "STAY ON TOP : OFF", self.toggle_top, tag, pg)
         NeonButton(self, (460, 112, 680, 148), "SAVE CONFIG  (Ctrl+S)",
@@ -2470,13 +2343,23 @@ class SedixApp:
         self.delay_slider = Slider(self, 360, 640, 196, 0, 10, tag, pg, self.set_delay,
                                    on_release=self.changed)
         self.delay_txt = self.T(660, 196, "", tag, NEON, FONT_B)
-        self.cfg_txt = self.T(228, 220, "", tag, TEXT_DIM, FONT_XS)
-        NeonButton(self, (228, 232, 448, 260), "OPEN CONFIG FOLDER",
+        self.T(228, 222, "Opacity", tag, TEXT)
+        self.opacity_slider = Slider(self, 360, 640, 222, 30, 100, tag, pg, self.set_opacity,
+                                     on_release=self.changed)
+        self.opacity_txt = self.T(660, 222, "", tag, NEON, FONT_B)
+        self.T(228, 252, "Window", tag, TEXT)
+        self.b_win = {}
+        for i, (mode, label) in enumerate((("normal", "NORMAL"), ("semi", "SEMI-FULL"),
+                                           ("full", "FULLSCREEN"))):
+            self.b_win[mode] = NeonButton(self, (360 + i * 124, 238, 478 + i * 124, 266), label,
+                                          lambda m=mode: self.set_window_mode(m), tag, pg)
+        self.cfg_txt = self.T(228, 288, "", tag, TEXT_DIM, FONT_XS)
+        NeonButton(self, (228, 300, 448, 328), "OPEN CONFIG FOLDER",
                    lambda: open_folder(CONFIG_PATH.parent), tag, pg)
-        NeonButton(self, (460, 232, 680, 260), "OPEN MACROS FOLDER",
+        NeonButton(self, (460, 300, 680, 328), "OPEN MACROS FOLDER",
                    lambda: open_folder(MACROS_DIR), tag, pg)
-        self.T(228, 302, "JOURNAL", tag, NEON2, FONT_SEC)
-        self.journal = TextLines(self, 228, 322, 16, 19, tag)
+        self.T(228, 370, "JOURNAL", tag, NEON2, FONT_SEC)
+        self.journal = TextLines(self, 228, 390, 13, 19, tag)
 
     # ------------------------------- animations --------------------------------
     def intro(self):
@@ -2517,7 +2400,7 @@ class SedixApp:
         if name == self.page:
             return
         if not licensed() and name != "license":
-            log("Verrouillé : entre une clé valide pour utiliser les autres pages")
+            log("Locked : enter a valid key to use the other pages")
             return
         self.hide(f"pg_{self.page}")
         self.page = name
@@ -2561,6 +2444,10 @@ class SedixApp:
                     self.on_captured(payload)
                 elif kind == "rec_toggle":
                     self.rec_end() if REC["on"] else self.rec_begin()
+                elif kind == "overlay":
+                    self.toggle_overlay()
+                elif kind == "window":
+                    self.cycle_window()
         except queue.Empty:
             pass
         self.license_watch()
@@ -2579,13 +2466,16 @@ class SedixApp:
     def refresh(self):
         cv = self.cv
         n_armed = sum(1 for m in MACROS if m["armed"]) + (1 if JITTER["armed"] else 0)
-        cv.itemconfig(self.armed_txt, text="● LOCKED" if not licensed() else f"● {n_armed} ARMED")
-        cv.itemconfig(self.title, text="◆  " + PAGE_TITLE[self.page])
+        cv.itemconfig(self.armed_txt, text=tr("● LOCKED") if not licensed() else tr("● {n} ARMED", n=n_armed))
+        cv.itemconfig(self.title, text="◆  " + tr(PAGE_TITLE[self.page]))
         for b in (self.b_top, self.b_top2):
             b.active = SETTINGS["topmost"]
-            b.set_text(f"{'Stay on Top' if b is self.b_top else 'STAY ON TOP '}: "
-                       f"{'ON' if SETTINGS['topmost'] else 'OFF'}")
-        self.b_frost.set_text(f"Frosted: {SETTINGS['frosted']}%")
+        self.b_top.set_text(tr("Stay on Top: {state}", state=onoff(SETTINGS["topmost"])))
+        self.b_top2.set_text(tr("STAY ON TOP : {state}", state=onoff(SETTINGS["topmost"])))
+        self.b_frost.set_text(tr("Frosted: {n}%", n=SETTINGS["frosted"]))
+        self.b_lang.set_text(f"{SETTINGS['lang'].upper()} ▾")
+        for b in self.menu_buttons:
+            b.active = b.code == SETTINGS["lang"]
         for p, b in self.nav.items():
             b.active = p == self.page
 
@@ -2601,10 +2491,10 @@ class SedixApp:
                 self.name_entry.delete(0, "end")
                 self.name_entry.insert(0, m["name"])
             cv.itemconfig(self.summary, text=f"{macro_summary(m)}   ~ {m['pps']} pps")
-            self.b_mode.set_text(("Toggle" if m["mode"] == "toggle" else "Hold") + " ▾")
+            self.b_mode.set_text(tr("Toggle" if m["mode"] == "toggle" else "Hold") + " ▾")
             self.hold_step.refresh()
             self.pps_slider.set(m["pps"])
-            cv.itemconfig(self.pps_txt, text=f"{m['pps']} presses/sec")
+            cv.itemconfig(self.pps_txt, text=tr("{n} presses/sec", n=m["pps"]))
             for c in self.chips:
                 c.active = c.value == m["pps"]
         self.trig_picker.refresh()
@@ -2613,21 +2503,21 @@ class SedixApp:
         # --- Combos
         self.clist.refresh()
         self.b_loop.active = state["loop"]
-        self.b_loop.set_text(f"LOOP : {'ON' if state['loop'] else 'OFF'}  ({hk_label('loop')})")
-        self.b_reload_c.set_text(f"RELOAD  ({hk_label('reload')})")
-        self.b_run_c.set_text(f"RUN  ▶  ({hk_label('combo')})")
-        self.b_stop_c.set_text(f"STOP  ■  ({hk_label('stop')})")
-        cv.itemconfig(self.hint_next, text=f"{hk_label('next')} : next combo")
+        self.b_loop.set_text(tr("LOOP : {state}  ({key})", state=onoff(state["loop"]), key=hk_label("loop")))
+        self.b_reload_c.set_text(tr("RELOAD  ({key})", key=hk_label("reload")))
+        self.b_run_c.set_text(tr("RUN  ▶  ({key})", key=hk_label("combo")))
+        self.b_stop_c.set_text(tr("STOP  ■  ({key})", key=hk_label("stop")))
+        cv.itemconfig(self.hint_next, text=tr("{key} : next combo", key=hk_label("next")))
         for b in self.binders:
             b.refresh()
         self.b_m1.active = state["m1"]
-        self.b_m1.set_text(f"SPAM M1 : {'ON' if state['m1'] else 'OFF'}  ({hk_label('m1')})")
+        self.b_m1.set_text(f"SPAM M1 : {onoff(state['m1'])}  ({hk_label('m1')})")
 
         # --- Mouse Jitter
         self.b_jit.active = JITTER["armed"]
-        self.b_jit.set_text(f"JITTER : {'ON' if JITTER['armed'] else 'OFF'}")
+        self.b_jit.set_text(tr("JITTER : {state}", state=onoff(JITTER["armed"])))
         self.jit_picker.refresh()
-        self.b_jmode.set_text(("Toggle" if JITTER["mode"] == "toggle" else "Hold") + " ▾")
+        self.b_jmode.set_text(tr("Toggle" if JITTER["mode"] == "toggle" else "Hold") + " ▾")
         self.amp_slider.set(JITTER["amp"])
         cv.itemconfig(self.amp_txt, text=f"{JITTER['amp']} px")
         self.int_slider.set(JITTER["interval"])
@@ -2638,12 +2528,16 @@ class SedixApp:
         cv.itemconfig(self.frost_txt, text=f"{SETTINGS['frosted']} %")
 
         self.update_recorder(force=True)
-        cv.itemconfig(self.cfg_txt, text=shorten("Config : " + str(CONFIG_PATH)))
+        cv.itemconfig(self.cfg_txt, text=shorten(tr("Config : {path}", path=str(CONFIG_PATH))))
         self.delay_slider.set(SETTINGS["start_delay"])
         n = SETTINGS["start_delay"]
-        cv.itemconfig(self.delay_txt, text="none" if n == 0 else f"{n} s")
-        cv.itemconfig(self.hint_delay, text="Buttons act immediately (keys go to the active window)."
-                      if n == 0 else f"Buttons start after {n} s : switch to Roblox.")
+        cv.itemconfig(self.delay_txt, text=tr("none") if n == 0 else f"{n} s")
+        cv.itemconfig(self.hint_delay, text=tr("Buttons act immediately (keys go to the active window).")
+                      if n == 0 else tr("Buttons start after {n} s : switch to Roblox.", n=n))
+        self.opacity_slider.set(SETTINGS["opacity"])
+        cv.itemconfig(self.opacity_txt, text=f"{SETTINGS['opacity']} %")
+        for mode, b in self.b_win.items():
+            b.active = SETTINGS["window"] == mode
         self.refresh_license()
         self.sync_ui_state()
 
@@ -2651,11 +2545,11 @@ class SedixApp:
         n = len(REC["events"])
         self._rec_key = (REC["on"], n)
         self.b_rec.active = REC["on"]
-        self.b_rec.set_text(f"{'■ STOP REC' if REC['on'] else '● RECORD'}  ({hk_label('record')})")
-        status = "● REC" if REC["on"] else "Idle"
-        self.cv.itemconfig(self.rec_status, text=f"{status}  ·  {n} events")
+        self.b_rec.set_text(f"{tr('■ STOP REC') if REC['on'] else tr('● RECORD')}  ({hk_label('record')})")
+        status = "● REC" if REC["on"] else tr("Idle")
+        self.cv.itemconfig(self.rec_status, text=tr("{status}  ·  {n} events", status=status, n=n))
         lines = [f"{t:7.3f}s  {'↓' if pr else '↑'}  "
-                 f"{('Mouse ' if k == 'mouse' else 'Key ') + (MOUSE_LABEL.get(nm, nm) if k == 'mouse' else nm.upper())}"
+                 f"{(tr('Mouse') + ' ' + tr(MOUSE_LABEL.get(nm, nm))) if k == 'mouse' else (tr('Key') + ' ' + nm.upper())}"
                  for t, k, nm, pr in REC["events"][-19:]]
         self.rec_lines.set(lines)
 
@@ -2663,7 +2557,7 @@ class SedixApp:
     def on_motion(self, e):
         over = False
         for b in self.buttons:
-            b.hovering = b.contains(e.x, e.y)
+            b.hovering = b.contains(e.x, e.y) and (not self.lang_open or b.page == "langmenu")
             over = over or b.hovering
         for lst in (self.mlist, self.clist):
             lst.hover = lst.row_at(e.x, e.y)
@@ -2678,6 +2572,14 @@ class SedixApp:
 
     def on_click(self, e):
         self.cv.focus_set()
+        if self.lang_open:                      # menu ouvert : il prend le clic (sinon il se referme)
+            for b in self.menu_buttons:
+                if b.contains(e.x, e.y):
+                    b.flash = 1.0
+                    b.cmd()
+                    return
+            self.close_lang_menu()
+            return
         for b in self.buttons:
             if b.contains(e.x, e.y):
                 b.flash = 1.0
@@ -2798,14 +2700,14 @@ class SedixApp:
     def start_all(self):
         for m in MACROS:
             m["armed"] = True
-        log(f"{len(MACROS)} macro(s) armée(s)")
+        log("{n} macro(s) armed", n=len(MACROS))
         self.changed()
 
     def stop_all_macros(self):
         for m in MACROS:
             m["armed"] = False
             stop_runner(m)
-        log("Toutes les macros sont désarmées")
+        log("All macros are disarmed")
         self.changed()
 
     def start_current(self):
@@ -2835,7 +2737,7 @@ class SedixApp:
     def set_pps_drag(self, v):
         if self.cur:
             self.cur["pps"] = int(v)
-            self.cv.itemconfig(self.pps_txt, text=f"{int(v)} presses/sec")
+            self.cv.itemconfig(self.pps_txt, text=tr("{n} presses/sec", n=int(v)))
             self.cv.itemconfig(self.summary, text=f"{macro_summary(self.cur)}   ~ {int(v)} pps")
 
     # ------------------------------- page Recorder ------------------------------
@@ -2847,7 +2749,7 @@ class SedixApp:
 
     def rec_begin(self, mute=0.0):
         REC.update(on=True, t0=time.perf_counter(), events=[], mute=time.perf_counter() + mute)
-        log(f"Enregistrement en cours... ({hk_label('record')} pour arrêter)")
+        log("Recording... ({key} to stop)", key=hk_label("record"))
         self.refresh()
 
     def rec_end(self, trim=False):
@@ -2858,7 +2760,7 @@ class SedixApp:
             end = time.perf_counter() - REC["t0"]
             REC["events"] = [e for e in REC["events"]
                              if not (e[1] == "mouse" and e[2] == "left" and end - e[0] < 0.6)]
-        log(f"Enregistrement terminé : {len(REC['events'])} évènement(s)")
+        log("Recording finished : {n} event(s)", n=len(REC["events"]))
         self.refresh()
 
     def rec_clear(self):
@@ -2868,14 +2770,14 @@ class SedixApp:
     def rec_play(self):
         steps, _ = events_to_steps(REC["events"])
         if not steps:
-            log("Rien à rejouer : enregistre d'abord quelque chose")
+            log("Nothing to replay : record something first")
             return
         self.delayed(lambda: threading.Thread(target=run_steps, args=(steps,), daemon=True).start())
 
     def rec_save(self):
         steps, skipped = events_to_steps(REC["events"])
         if not steps:
-            log("Rien à sauvegarder : enregistre d'abord quelque chose")
+            log("Nothing to save : record something first")
             return
         name = re.sub(r"[^A-Za-z0-9 _-]", "", self.rec_name.get()).strip()[:40] or "recorded"
         try:
@@ -2883,10 +2785,12 @@ class SedixApp:
             data = {"name": name, "steps": [list(s) for s in steps]}
             (MACROS_DIR / f"{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         except OSError as e:
-            log(f"Sauvegarde impossible : {e}")
+            log("Cannot save : {err}", err=e)
             return
-        log(f"Combo « {name} » enregistré ({len(steps)} étapes)"
-            + (f", {skipped} clic(s) non gauche ignoré(s)" if skipped else ""))
+        msg = tr("Combo « {name} » saved ({n} steps)", name=name, n=len(steps))
+        if skipped:
+            msg += tr(", {n} non-left click(s) ignored", n=skipped)
+        log(msg)
         self.reload()
 
     # ------------------------------- page Combos --------------------------------
@@ -2910,14 +2814,14 @@ class SedixApp:
                 shutil.copy2(src, dst)
                 added += 1
             except OSError as e:
-                log(f"Import impossible ({src.name}) : {e}")
+                log("Import failed ({name}) : {err}", name=src.name, err=e)
         if added:
-            log(f"{added} fichier(s) copié(s) dans {MACROS_DIR}")
+            log("{n} file(s) copied to {path}", n=added, path=MACROS_DIR)
             self.reload()
 
     def reload(self):
         if state["busy"]:
-            log("Combo en cours : recharge impossible pour l'instant")
+            log("Combo running : cannot reload right now")
             return
         rebuild_combos()
         self.refresh()
@@ -2927,7 +2831,7 @@ class SedixApp:
         if sec <= 0:
             fn()                                  # aucune attente : l'action part immédiatement
             return
-        log(f"Démarrage dans {sec} s... passe sur Roblox")
+        log("Starting in {n} s... switch to Roblox", n=sec)
         self.root.after(sec * 1000, fn)
 
     def click_run(self):
@@ -2964,14 +2868,15 @@ class SedixApp:
         cv = self.cv
         info = LICENSE["info"] if LICENSE["valid"] else None
         if not LICENSE["enabled"]:
-            status, colour, sub = "● LICENSE SYSTEM OFF", TEXT_DIM, "MACRO  ·  v1.0"
-            reason = "No public key found in assets/ : the app runs unlocked (see LISEZMOI-licences.md)."
+            status, colour, sub = tr("● LICENSE SYSTEM OFF"), TEXT_DIM, "MACRO  ·  v1.0"
+            reason = tr("No public key found in assets/ : the app runs unlocked (see LISEZMOI-licences.md).")
         elif LICENSE["valid"]:
-            status, colour = f"● LICENSED · {info['tier'].upper()}", NEON
-            sub, reason = f"LICENSED  ·  {info['tier'].upper()}", ""
+            tier = info["tier"].upper()
+            status, colour = tr("● LICENSED · {tier}", tier=tier), NEON
+            sub, reason = tr("LICENSED  ·  {tier}", tier=tier), ""
         else:
-            status, colour, sub = "● LOCKED", "#ff5c8a", "LOCKED"
-            reason = f"Reason : {LICENSE['reason']}"
+            status, colour, sub = tr("● LOCKED"), "#ff5c8a", tr("LOCKED")
+            reason = tr("Reason : {reason}", reason=rtext(LICENSE["reason"]))
         cv.itemconfig(self.lic_status, text=status, fill=colour)
         cv.itemconfig(self.lic_reason, text=reason)
         cv.itemconfig(self.logo_sub, text=sub)
@@ -2979,14 +2884,15 @@ class SedixApp:
         if info:
             exp = info["expires"]
             vals = [info["name"] or "-", info["tier"].upper(),
-                    f"{exp.isoformat()}  ({(exp - date.today()).days} days left)" if exp else "Lifetime",
-                    info["key_id"].upper() + ("  ·  bound to this PC" if info["hwid"] else "")]
+                    tr("{date}  ({n} days left)", date=exp.isoformat(), n=(exp - date.today()).days) if exp
+                    else tr("Lifetime"),
+                    info["key_id"].upper() + ("  ·  " + tr("bound to this PC") if info["hwid"] else "")]
         vals.append(lic.format_hwid(LICENSE["hwid"]) if LICENSE["hwid"] else "-")
         for tid, v in zip(self.lic_vals, vals):
             cv.itemconfig(tid, text=v)
 
     def set_lic_msg(self, text, bad=False):
-        self.cv.itemconfig(self.lic_msg_txt, text=text, fill="#ff5c8a" if bad else NEON)
+        self.cv.itemconfig(self.lic_msg_txt, text=tr(text), fill="#ff5c8a" if bad else NEON)
 
     def license_watch(self):
         """Revérifie l'expiration chaque minute : une clé qui expire verrouille l'appli en direct."""
@@ -2998,7 +2904,7 @@ class SedixApp:
             check_stored_license()
             if not LICENSE["valid"]:
                 stop_all()
-                log(f"Licence invalide : {LICENSE['reason']}")
+                log("License invalid : {reason}", reason=rtext(LICENSE["reason"]))
                 self.show_page("license")
                 self.refresh()
 
@@ -3012,18 +2918,18 @@ class SedixApp:
             return
         ok, msg, _ = check_license_text(text)
         if not ok:
-            self.set_lic_msg(f"Key refused : {msg}", bad=True)
-            log(f"Clé refusée : {msg}")
+            self.set_lic_msg(tr("Key refused : {reason}", reason=rtext(msg)), bad=True)
+            log("Key refused : {reason}", reason=rtext(msg))
             return
         try:
             save_license(text)
         except OSError as e:
-            self.set_lic_msg(f"Cannot save the key : {e}", bad=True)
+            self.set_lic_msg(tr("Cannot save the key : {err}", err=e), bad=True)
             return
         check_stored_license()
         self.lic_entry.delete(0, "end")
         self.set_lic_msg("Key accepted. Welcome !")
-        log("Licence activée")
+        log("License activated")
         self.refresh()
 
     def lic_paste(self):
@@ -3047,7 +2953,7 @@ class SedixApp:
                 raise OSError("file too big")
             self.lic_activate(Path(path).read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError) as e:
-            self.set_lic_msg(f"Cannot read this file : {e}", bad=True)
+            self.set_lic_msg(tr("Cannot read this file : {err}", err=e), bad=True)
 
     def lic_remove(self):
         remove_license()
@@ -3055,7 +2961,7 @@ class SedixApp:
         if LICENSE["enabled"]:
             stop_all()
             self.set_lic_msg("Key removed.")
-            log("Licence supprimée")
+            log("License removed")
             self.show_page("license")
         self.refresh()
 
@@ -3068,14 +2974,14 @@ class SedixApp:
         HOTKEYS.clear()
         HOTKEYS.update(DEFAULT_HOTKEYS)
         rebuild_hotkeys()
-        log("Raccourcis remis par défaut")
+        log("Hotkeys reset to defaults")
         self.changed()
 
     def reset_game_keys(self):
         for table in (GAME_KEYS, SLOT_KEYS):
             for k in table:
                 table[k] = k
-        log("Touches de jeu remises par défaut")
+        log("Game keys reset to defaults")
         self.changed()
 
     def toggle_top(self):
@@ -3085,7 +2991,7 @@ class SedixApp:
 
     def set_delay(self, v):
         SETTINGS["start_delay"] = int(v)
-        self.cv.itemconfig(self.delay_txt, text="none" if int(v) == 0 else f"{int(v)} s")
+        self.cv.itemconfig(self.delay_txt, text=tr("none") if int(v) == 0 else f"{int(v)} s")
 
     def set_frost(self, v):
         SETTINGS["frosted"] = int(v)
@@ -3129,7 +3035,7 @@ def main():
     if UI_STATE["combo"] in combo_names:
         state["index"] = combo_names.index(UI_STATE["combo"])
     SedixApp(root)
-    log(f"{APP_NAME} prêt")
+    log("{app} ready", app=APP_NAME)
 
     threading.Thread(target=loop_worker, daemon=True).start()
     threading.Thread(target=m1_worker, daemon=True).start()
@@ -3146,4 +3052,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
